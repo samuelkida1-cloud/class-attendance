@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Attendance</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <style>
   body{font-family:sans-serif;background:#f4f6f8;margin:0;padding:20px}
   .card{max-width:380px;margin:30px auto;background:#fff;padding:24px;border-radius:12px;box-shadow:0 2px 10px rgba(0,0,0,.1)}
@@ -12,8 +13,12 @@
   input,select,button{width:100%;padding:12px;margin:6px 0;font-size:16px;border-radius:8px;border:1px solid #ccc;box-sizing:border-box}
   button{background:#1a73e8;color:#fff;border:none;cursor:pointer}
   button.link{background:none;color:#1a73e8;border:none}
+  button.red{background:#c62828}
   #msg{color:#c00;text-align:center;min-height:20px}
   .hidden{display:none}
+  .course{border:1px solid #ddd;border-radius:8px;padding:10px;margin:8px 0}
+  #qrcode{display:flex;justify-content:center;margin:16px 0}
+  .big{font-size:28px;text-align:center;font-weight:bold}
 </style>
 </head>
 <body>
@@ -39,6 +44,31 @@
   <div id="homeBox" class="hidden">
     <h2 id="welcome"></h2>
     <p id="roleText"></p>
+
+    <div id="studentBox" class="hidden">
+      <p>Scanning to mark attendance comes in the next step.</p>
+    </div>
+
+    <div id="lecturerBox" class="hidden">
+      <div id="courseArea">
+        <h3>Add a course</h3>
+        <input id="courseCode" placeholder="Course code (e.g. THA 301)">
+        <input id="courseTitle" placeholder="Course title">
+        <button id="addCourse">Add course</button>
+        <h3>My courses</h3>
+        <div id="courseList"></div>
+      </div>
+
+      <div id="qrBox" class="hidden">
+        <h3 id="qrTitle"></h3>
+        <p>Students scan this code. It changes every 30 seconds.</p>
+        <div id="qrcode"></div>
+        <p>Present so far:</p>
+        <div class="big" id="count">0</div>
+        <button class="red" id="endBtn">End class</button>
+      </div>
+    </div>
+
     <button id="logoutBtn">Log out</button>
   </div>
 </div>
@@ -50,6 +80,7 @@ const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const $ = id => document.getElementById(id);
 let signupMode = false;
+let me = null, session = null, timer = null, lastToken = "", qr = null;
 
 function say(t){ $("msg").textContent = t; }
 
@@ -116,15 +147,106 @@ async function showHome(){
     profile = res.data;
   }
 
+  me = profile;
   $("authBox").classList.add("hidden");
   $("homeBox").classList.remove("hidden");
   $("welcome").textContent = "Welcome, " + profile.full_name;
   $("roleText").textContent = "You are logged in as a " + profile.role + ".";
+
+  if(profile.role === "lecturer"){
+    $("lecturerBox").classList.remove("hidden");
+    loadCourses();
+  } else {
+    $("studentBox").classList.remove("hidden");
+  }
 }
 
+async function loadCourses(){
+  const { data, error } = await db.from("courses").select("*")
+    .eq("lecturer_id", me.id).order("created_at");
+  if(error){ say(error.message); return; }
+  const list = $("courseList");
+  list.innerHTML = "";
+  if(!data || data.length === 0){ list.textContent = "No courses yet."; return; }
+  data.forEach(c => {
+    const d = document.createElement("div");
+    d.className = "course";
+    const t = document.createElement("div");
+    t.textContent = c.code + (c.title ? " - " + c.title : "");
+    const b = document.createElement("button");
+    b.textContent = "Start class";
+    b.onclick = () => startSession(c);
+    d.appendChild(t);
+    d.appendChild(b);
+    list.appendChild(d);
+  });
+}
+
+$("addCourse").onclick = async () => {
+  say("");
+  const code = $("courseCode").value.trim();
+  const title = $("courseTitle").value.trim();
+  if(!code){ say("Enter a course code."); return; }
+  const { error } = await db.from("courses").insert({ lecturer_id: me.id, code: code, title: title });
+  if(error){ say(error.message); return; }
+  $("courseCode").value = "";
+  $("courseTitle").value = "";
+  loadCourses();
+};
+
+async function startSession(course){
+  say("");
+  const { data, error } = await db.from("class_sessions")
+    .insert({ course_id: course.id }).select().single();
+  if(error){ say(error.message); return; }
+  session = data;
+  $("qrTitle").textContent = course.code;
+  $("courseArea").classList.add("hidden");
+  $("qrBox").classList.remove("hidden");
+  refreshQR();
+  timer = setInterval(refreshQR, 5000);
+}
+
+async function refreshQR(){
+  if(!session) return;
+  const { data, error } = await db.rpc("get_qr_token", { p_session: session.id });
+  if(error){ say(error.message); return; }
+  if(data !== lastToken){
+    lastToken = data;
+    if(!qr){
+      qr = new QRCode($("qrcode"), { text: data, width: 240, height: 240 });
+    } else {
+      qr.clear();
+      qr.makeCode(data);
+    }
+  }
+  const { count } = await db.from("attendance")
+    .select("id", { count: "exact", head: true }).eq("session_id", session.id);
+  $("count").textContent = count || 0;
+}
+
+function stopQR(){
+  clearInterval(timer);
+  timer = null; session = null; lastToken = ""; qr = null;
+  $("qrcode").innerHTML = "";
+  $("count").textContent = "0";
+  $("qrBox").classList.add("hidden");
+  $("courseArea").classList.remove("hidden");
+}
+
+$("endBtn").onclick = async () => {
+  if(session){
+    await db.from("class_sessions").update({ is_open: false }).eq("id", session.id);
+  }
+  stopQR();
+};
+
 $("logoutBtn").onclick = async () => {
+  stopQR();
   await db.auth.signOut();
   $("homeBox").classList.add("hidden");
+  $("lecturerBox").classList.add("hidden");
+  $("studentBox").classList.add("hidden");
   $("authBox").classList.remove("hidden");
   say("");
 };
