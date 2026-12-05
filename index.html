@@ -23,8 +23,9 @@
   .big{font-size:28px;text-align:center;font-weight:bold}
   .code{font-size:44px;letter-spacing:8px;text-align:center;font-weight:bold;font-family:monospace;margin:10px 0}
   .small{font-size:13px;color:#666}
+  .joincode{font-family:monospace;font-weight:bold;letter-spacing:2px}
   #camMsg{text-align:center;font-weight:bold}
-  #codeInput{text-transform:uppercase;text-align:center;font-size:24px;letter-spacing:6px;font-family:monospace}
+  #codeInput,#joinCode{text-transform:uppercase;text-align:center;font-size:22px;letter-spacing:5px;font-family:monospace}
 </style>
 </head>
 <body>
@@ -58,15 +59,23 @@
     <p id="roleText"></p>
 
     <div id="studentBox" class="hidden">
-      <p>Classes attended: <b id="myCount">0</b></p>
+      <div id="joinBox">
+        <h3>My courses</h3>
+        <div id="myCourses" class="small">Loading...</div>
+        <input id="joinCode" placeholder="JOIN CODE" maxlength="6" autocapitalize="characters" autocomplete="off">
+        <button id="joinBtn">Join course</button>
+        <p class="small">Get the join code from your lecturer.</p>
+      </div>
 
       <div id="enrolBox" class="hidden">
-        <p>First, register your face. You only do this once.</p>
+        <hr>
+        <p>Register your face. You only do this once.</p>
         <p class="small">Your face is turned into a set of numbers used only to check your attendance. No photo is saved.</p>
         <button id="enrolBtn">Register my face</button>
       </div>
 
       <div id="scanArea" class="hidden">
+        <hr>
         <button id="verifyBtn">Mark attendance</button>
         <p class="small">You will be asked for your location and a quick face check, then you enter the code from the board.</p>
         <div id="codeStep" class="hidden">
@@ -216,7 +225,7 @@ async function showHome(){
     loadCourses();
   } else {
     $("studentBox").classList.remove("hidden");
-    loadMyCount();
+    loadMyCourses();
     checkEnrolled();
   }
 }
@@ -234,6 +243,13 @@ async function loadCourses(){
     d.className = "course";
     const t = document.createElement("div");
     t.textContent = c.code + (c.title ? " - " + c.title : "");
+    const j = document.createElement("div");
+    j.className = "small";
+    j.appendChild(document.createTextNode("Join code for students: "));
+    const jc = document.createElement("span");
+    jc.className = "joincode";
+    jc.textContent = c.join_code;
+    j.appendChild(jc);
     const b = document.createElement("button");
     b.textContent = "Start class";
     b.onclick = () => startSession(c);
@@ -242,6 +258,7 @@ async function loadCourses(){
     r.style.background = "#455a64";
     r.onclick = () => showReport(c);
     d.appendChild(t);
+    d.appendChild(j);
     d.appendChild(b);
     d.appendChild(r);
     list.appendChild(d);
@@ -375,13 +392,13 @@ function showReport(course){
   db.rpc("course_report", { p_course: course.id }).then(({ data, error }) => {
     if(error){ holder.textContent = ""; say(error.message); return; }
     if(!data || data.length === 0){
-      holder.textContent = "No attendance recorded yet.";
+      holder.textContent = "No students have joined yet. Share the join code " + course.join_code + " with your class.";
       return;
     }
     const total = data[0].total;
     holder.innerHTML = "";
     const info = document.createElement("p");
-    info.textContent = "Classes held: " + total;
+    info.textContent = "Students joined: " + data.length + " | Classes held: " + total;
     holder.appendChild(info);
 
     const wrap = document.createElement("div");
@@ -411,6 +428,7 @@ function showReport(course){
         td.textContent = x;
         td.style.borderBottom = "1px solid #eee";
         td.style.padding = "6px 4px";
+        if(Number(row.attended) === 0) td.style.color = "#c62828";
         tr.appendChild(td);
       });
       table.appendChild(tr);
@@ -525,150 +543,4 @@ async function checkEnrolled(){
   const { data } = await db.from("face_templates").select("student_id")
     .eq("student_id", me.id).maybeSingle();
   hasFace = !!data;
-  $("enrolBox").classList.toggle("hidden", hasFace);
-  $("scanArea").classList.toggle("hidden", !hasFace);
-  loadModels().catch(() => {});
-}
-
-$("enrolBtn").onclick = async () => {
-  say("");
-  const d = await faceCapture();
-  if(!d) return;
-  const { error } = await db.from("face_templates")
-    .upsert({ student_id: me.id, descriptor: Array.from(d) });
-  if(error){ say(error.message); return; }
-  say("Face registered. You can now mark attendance.", true);
-  checkEnrolled();
-};
-
-/* ---------- Student: mark attendance ---------- */
-async function loadMyCount(){
-  const { count } = await db.from("attendance")
-    .select("id", { count: "exact", head: true }).eq("student_id", me.id);
-  $("myCount").textContent = count || 0;
-}
-
-$("verifyBtn").onclick = async () => {
-  if(busy) return;
-  busy = true;
-  say("");
-  $("codeStep").classList.add("hidden");
-  verified = null;
-  try{
-    const { data: t, error: te } = await db.from("face_templates")
-      .select("descriptor").eq("student_id", me.id).single();
-    if(te){ say(te.message); return; }
-
-    say("Getting your location...", true);
-    let loc;
-    try{ loc = await getLoc(); }catch(e){ say(e.message); return; }
-    say("");
-
-    const desc = await faceCapture();
-    if(!desc) return;
-
-    const d = faceapi.euclideanDistance(desc, new Float32Array(t.descriptor));
-    if(d > FACE_LIMIT){
-      say("Face does not match your registered face. Try again in better light.");
-      return;
-    }
-
-    verified = { loc: loc, at: Date.now() };
-    $("codeStep").classList.remove("hidden");
-    say("Verified. Enter the code from the board within 3 minutes.", true);
-  } finally {
-    busy = false;
-  }
-};
-
-async function submitCode(mode, value){
-  if(!verified || Date.now() - verified.at > 180000){
-    verified = null;
-    $("codeStep").classList.add("hidden");
-    say("Verification expired. Tap Mark attendance again.");
-    return;
-  }
-  const { data, error } = await db.rpc("mark_attendance", {
-    p_mode: mode, p_value: value,
-    p_lat: verified.loc.lat, p_lng: verified.loc.lng, p_acc: verified.loc.acc
-  });
-  if(error){ say(error.message); return; }
-  verified = null;
-  $("codeStep").classList.add("hidden");
-  $("codeInput").value = "";
-  const i = data.indexOf(":");
-  const status = data.substring(0, i);
-  const code = data.substring(i + 1);
-  if(status === "OK"){
-    say("Attendance marked for " + code + ".", true);
-  } else {
-    say("You already marked attendance for " + code + ".", true);
-  }
-  loadMyCount();
-}
-
-$("codeBtn").onclick = async () => {
-  const v = $("codeInput").value.trim();
-  if(v.length !== 6){ say("Enter the 6-character code."); return; }
-  say("");
-  await submitCode("code", v);
-};
-
-async function startScan(){
-  say("");
-  $("scanBtn").classList.add("hidden");
-  $("stopScanBtn").classList.remove("hidden");
-  scanner = new Html5Qrcode("reader");
-  try{
-    await scanner.start({ facingMode: "environment" }, { fps: 10, qrbox: 240 }, onScan, () => {});
-  }catch(e){
-    say("Could not open the camera. Allow camera permission and try again.");
-    await stopScan();
-  }
-}
-
-async function stopScan(){
-  if(scanner){
-    try{ await scanner.stop(); }catch(e){}
-    try{ scanner.clear(); }catch(e){}
-    scanner = null;
-  }
-  $("stopScanBtn").classList.add("hidden");
-  $("scanBtn").classList.remove("hidden");
-}
-
-async function onScan(text){
-  if(busy) return;
-  busy = true;
-  await stopScan();
-  try{
-    await submitCode("qr", text);
-  } finally {
-    busy = false;
-  }
-}
-
-$("scanBtn").onclick = startScan;
-$("stopScanBtn").onclick = stopScan;
-
-$("logoutBtn").onclick = async () => {
-  camCancel = true;
-  verified = null;
-  await stopScan();
-  await closeCam();
-  const rb = $("reportBox");
-  if(rb) rb.remove();
-  stopQR();
-  await db.auth.signOut();
-  $("homeBox").classList.add("hidden");
-  $("lecturerBox").classList.add("hidden");
-  $("studentBox").classList.add("hidden");
-  $("codeStep").classList.add("hidden");
-  $("authBox").classList.remove("hidden");
-  say("");
-};
-
-showHome();
-</script>
-</body>
-</html>
+  $("enrolBox")
