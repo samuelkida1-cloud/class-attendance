@@ -1,4 +1,4 @@
- <!DOCTYPE html>
+<!DOCTYPE html>
 <html>
 <head>
 <meta charset="UTF-8">
@@ -20,6 +20,7 @@
   .course{border:1px solid #ddd;border-radius:8px;padding:10px;margin:8px 0}
   #qrcode{display:flex;justify-content:center;margin:16px 0}
   .big{font-size:28px;text-align:center;font-weight:bold}
+  .small{font-size:13px;color:#666}
 </style>
 </head>
 <body>
@@ -51,6 +52,10 @@
       <button id="scanBtn">Scan class QR</button>
       <div id="reader" style="width:100%"></div>
       <button class="red hidden" id="stopScanBtn">Cancel scan</button>
+      <hr>
+      <p class="small">TESTING ONLY: paste the code text instead of scanning.</p>
+      <input id="pasteCode" placeholder="Paste code text here">
+      <button id="pasteBtn">Submit pasted code</button>
     </div>
 
     <div id="lecturerBox" class="hidden">
@@ -67,6 +72,8 @@
         <h3 id="qrTitle"></h3>
         <p>Students scan this code. It changes every 30 seconds.</p>
         <div id="qrcode"></div>
+        <p class="small">TESTING ONLY: code text (long-press, select all, copy).</p>
+        <input id="tokenText" readonly>
         <p>Present so far:</p>
         <div class="big" id="count">0</div>
         <button class="red" id="endBtn">End class</button>
@@ -223,6 +230,7 @@ async function refreshQR(){
   if(error){ say(error.message); return; }
   if(data !== lastToken){
     lastToken = data;
+    $("tokenText").value = data;
     if(!qr){
       qr = new QRCode($("qrcode"), { text: data, width: 240, height: 240 });
     } else {
@@ -239,6 +247,7 @@ function stopQR(){
   clearInterval(timer);
   timer = null; session = null; lastToken = ""; qr = null;
   $("qrcode").innerHTML = "";
+  $("tokenText").value = "";
   $("count").textContent = "0";
   $("qrBox").classList.add("hidden");
   $("courseArea").classList.remove("hidden");
@@ -301,6 +310,13 @@ async function onScan(text){
 
 $("scanBtn").onclick = startScan;
 $("stopScanBtn").onclick = stopScan;
+
+$("pasteBtn").onclick = async () => {
+  const t = $("pasteCode").value.trim();
+  if(!t){ say("Paste the code text first."); return; }
+  await onScan(t);
+  $("pasteCode").value = "";
+};
 
 $("logoutBtn").onclick = async () => {
   await stopScan();
