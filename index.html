@@ -1,731 +1,307 @@
 <!DOCTYPE html>
-<html>
-<head>
+<html><head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Class Attendance</title>
 <script>
-window.onerror = function(m, s, l){
-  var e = document.getElementById('msg');
-  if(e){ e.style.color = '#c00'; e.textContent = 'Error: ' + m + ' (line ' + l + ')'; }
-};
+window.onerror=function(m,s,l){var e=document.getElementById('msg');if(e){e.style.color='#c00';e.textContent='Error: '+m+' (line '+l+')';}};
 </script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.12/dist/face-api.js"></script>
 <style>
-  body{font-family:sans-serif;background:#f4f6f8;margin:0;padding:20px}
-  .card{max-width:380px;margin:30px auto;background:#fff;padding:24px;border-radius:12px;box-shadow:0 2px 10px rgba(0,0,0,.1)}
-  h1{font-size:22px;text-align:center;margin-top:0}
-  input,select,button{width:100%;padding:12px;margin:6px 0;font-size:16px;border-radius:8px;border:1px solid #ccc;box-sizing:border-box}
-  button{background:#1a73e8;color:#fff;border:none;cursor:pointer}
-  button.link{background:none;color:#1a73e8;border:none}
-  button.red{background:#c62828}
-  #msg{text-align:center;min-height:20px;color:#c00}
-  .hidden{display:none}
-  .course{border:1px solid #ddd;border-radius:8px;padding:10px;margin:8px 0}
-  #qrcode{display:flex;justify-content:center;margin:16px 0}
-  .big{font-size:28px;text-align:center;font-weight:bold}
-  .code{font-size:44px;letter-spacing:8px;text-align:center;font-weight:bold;font-family:monospace;margin:10px 0}
-  .small{font-size:13px;color:#666}
-  .joincode{font-family:monospace;font-weight:bold;letter-spacing:2px}
-  #camMsg{text-align:center;font-weight:bold}
-  #codeInput,#joinCode{text-transform:uppercase;text-align:center;font-size:22px;letter-spacing:5px;font-family:monospace}
-</style>
-</head>
+body{margin:0;font-family:system-ui,sans-serif;background:#eef2f7;color:#1c2733}
+#top{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;padding:10px 16px;background:linear-gradient(90deg,#1a73e8,#4a90f5);color:#fff}
+#top b{font-size:18px}
+#dots{width:44px;margin:0;padding:4px;background:transparent;font-size:28px;line-height:1;color:#fff}
+#menu{position:fixed;top:56px;right:10px;z-index:9;background:#fff;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.25);min-width:230px;overflow:hidden}
+#menu button{background:#fff;color:#1c2733;text-align:left;border:0;border-bottom:1px solid #eee;border-radius:0;margin:0;padding:14px 16px}
+.wrap{max-width:420px;margin:0 auto;padding:14px}
+.box{background:#fff;border-radius:14px;padding:16px;margin:12px 0;box-shadow:0 1px 6px rgba(0,0,0,.08)}
+h1{font-size:24px;text-align:center;margin:4px 0 12px}h2{margin:4px 0}h3{margin:10px 0 4px}
+input,select,button{width:100%;padding:12px;margin:6px 0;font-size:16px;border-radius:10px;border:1px solid #ccd3dc;box-sizing:border-box}
+button{background:#1a73e8;color:#fff;border:0;cursor:pointer}
+button.g{background:#455a64}button.r{background:#c62828}button.l{background:none;color:#1a73e8}
+#msg{text-align:center;min-height:20px;font-weight:600;color:#c00}
+.hidden{display:none}.small{font-size:13px;color:#667}
+.tile{background:#e8f0fe;border-radius:12px;padding:14px;text-align:center}.num{font-size:34px;font-weight:700;color:#1a73e8}
+.bar{height:8px;background:#e5e9f0;border-radius:4px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:#1a73e8}
+.jc{font-family:monospace;font-weight:700;letter-spacing:2px}
+.code{font-size:44px;letter-spacing:8px;text-align:center;font-weight:700;font-family:monospace;margin:10px 0}
+#codeInput,#joinCode{text-transform:uppercase;text-align:center;font-size:22px;letter-spacing:5px;font-family:monospace}
+#camMsg{text-align:center;font-weight:700}
+</style></head>
 <body>
-<div class="card">
-  <h1>Class Attendance</h1>
-  <p id="msg"></p>
+<div id="top" class="hidden"><b>Class Attendance</b><button id="dots">&#8942;</button></div>
+<div id="menu" class="hidden"></div>
+<div class="wrap">
+<p id="msg"></p>
+<div id="camBox" class="box hidden"><video id="cam" playsinline muted style="width:100%;border-radius:10px;transform:scaleX(-1)"></video><p id="camMsg"></p><button class="r" id="camCancel">Cancel</button></div>
 
-  <div id="camBox" class="hidden">
-    <video id="cam" playsinline muted style="width:100%;border-radius:8px;transform:scaleX(-1)"></video>
-    <p id="camMsg"></p>
-    <button class="red" id="camCancel">Cancel</button>
-  </div>
+<div id="authBox" class="box">
+<h1>Class Attendance</h1>
+<div id="signupFields" class="hidden">
+<input id="fullName" placeholder="Full name">
+<select id="role"><option value="student">I am a student</option><option value="lecturer">I am a lecturer</option></select>
+<input id="matric" placeholder="Matric number (students only)">
+</div>
+<input id="email" type="email" placeholder="Email">
+<input id="password" type="password" placeholder="Password (min 6 characters)">
+<button id="mainBtn">Log in</button>
+<button class="l" id="toggleBtn">No account? Sign up</button>
+</div>
 
-  <div id="authBox">
-    <div id="signupFields" class="hidden">
-      <input id="fullName" placeholder="Full name">
-      <select id="role">
-        <option value="student">I am a student</option>
-        <option value="lecturer">I am a lecturer</option>
-      </select>
-      <input id="matric" placeholder="Matric number (students only)">
-    </div>
-    <input id="email" type="email" placeholder="Email">
-    <input id="password" type="password" placeholder="Password (min 6 characters)">
-    <button id="mainBtn">Log in</button>
-    <button class="link" id="toggleBtn">No account? Sign up</button>
-  </div>
+<div id="app" class="hidden">
+<div class="page box" id="dash"><h2 id="welcome"></h2><p class="small" id="roleText"></p><div id="dashBody"></div></div>
 
-  <div id="homeBox" class="hidden">
-    <h2 id="welcome"></h2>
-    <p id="roleText"></p>
+<div class="page hidden" id="courses">
+<div class="box"><h3>Add a course</h3><input id="courseCode" placeholder="Course code (e.g. THA 301)"><input id="courseTitle" placeholder="Course title"><button id="addCourse">Add course</button></div>
+<div class="box"><h3>My courses</h3><div id="courseList"></div></div>
+</div>
 
-    <div id="studentBox" class="hidden">
-      <div id="joinBox">
-        <h3>My courses</h3>
-        <div id="myCourses" class="small">Loading...</div>
-        <input id="joinCode" placeholder="JOIN CODE" maxlength="6" autocapitalize="characters" autocomplete="off">
-        <button id="joinBtn">Join course</button>
-        <p class="small">Get the join code from your lecturer.</p>
-      </div>
+<div class="page hidden" id="attend">
+<div class="box" id="attList"></div>
+<div class="box hidden" id="live">
+<h3 id="qrTitle"></h3><p>Write this code on the board or say it out loud:</p>
+<div class="code" id="boardCode">------</div><p class="small" id="codeTimer"></p>
+<button id="newCodeBtn">New code</button>
+<p>Present so far:</p><div class="num" style="text-align:center" id="count">0</div>
+<button class="r" id="endBtn">End class</button>
+</div>
+<div class="box hidden" id="rep"></div>
+</div>
 
-      <div id="enrolBox" class="hidden">
-        <hr>
-        <p>Register your face. You only do this once.</p>
-        <p class="small">Your face is turned into a set of numbers used only to check your attendance. No photo is saved.</p>
-        <button id="enrolBtn">Register my face</button>
-      </div>
+<div class="page hidden" id="join"><div class="box"><h3>Join a course</h3>
+<input id="joinCode" placeholder="JOIN CODE" maxlength="6" autocapitalize="characters" autocomplete="off">
+<button id="joinBtn">Join course</button><p class="small">Get the join code from your lecturer.</p></div></div>
 
-      <div id="scanArea" class="hidden">
-        <hr>
-        <button id="verifyBtn">Mark attendance</button>
-        <p class="small">You will be asked for your location and a quick face check, then you enter the code from the board.</p>
-        <div id="codeStep" class="hidden">
-          <input id="codeInput" placeholder="CODE" maxlength="6" autocapitalize="characters" autocomplete="off">
-          <button id="codeBtn">Submit code</button>
-          <button id="scanBtn" class="link">Scan QR instead</button>
-          <div id="reader" style="width:100%"></div>
-          <button class="red hidden" id="stopScanBtn">Cancel scan</button>
-        </div>
-      </div>
-    </div>
+<div class="page hidden" id="mark">
+<div class="box hidden" id="enrolBox"><h3>Register your face</h3><p class="small">One time only. Your face is turned into numbers used only to check attendance. No photo is saved.</p><button id="enrolBtn">Register my face</button></div>
+<div class="box hidden" id="scanArea"><h3>Mark attendance</h3>
+<p class="small">You will be asked for your location and a quick face check, then you enter the code from the board.</p>
+<button id="verifyBtn">Start</button>
+<div id="codeStep" class="hidden"><input id="codeInput" placeholder="CODE" maxlength="6" autocapitalize="characters" autocomplete="off"><button id="codeBtn">Submit code</button></div>
+</div></div>
 
-    <div id="lecturerBox" class="hidden">
-      <div id="courseArea">
-        <h3>Add a course</h3>
-        <input id="courseCode" placeholder="Course code (e.g. THA 301)">
-        <input id="courseTitle" placeholder="Course title">
-        <button id="addCourse">Add course</button>
-        <h3>My courses</h3>
-        <div id="courseList"></div>
-      </div>
-
-      <div id="qrBox" class="hidden">
-        <h3 id="qrTitle"></h3>
-        <p>Write this code on the board or say it out loud:</p>
-        <div class="code" id="boardCode">------</div>
-        <p class="small" id="codeTimer"></p>
-        <button id="newCodeBtn">New code</button>
-        <details>
-          <summary>Show QR code (small classes)</summary>
-          <p class="small">Changes every 30 seconds.</p>
-          <div id="qrcode"></div>
-        </details>
-        <p>Present so far:</p>
-        <div class="big" id="count">0</div>
-        <button class="red" id="endBtn">End class</button>
-      </div>
-    </div>
-
-    <button id="logoutBtn">Log out</button>
-  </div>
+<div class="page hidden" id="pw"><div class="box"><h3>Change password</h3>
+<input id="np1" type="password" placeholder="New password"><input id="np2" type="password" placeholder="Repeat new password">
+<button id="pwBtn">Change password</button></div></div>
+</div>
 </div>
 
 <script>
-if(typeof supabase === "undefined"){
-  document.getElementById("msg").textContent = "Could not load the database library. Check your internet and reload.";
-}
-const SUPABASE_URL = "https://xifwlykyvjztfmljhfmk.supabase.co";
-const SUPABASE_KEY = "sb_publishable_GuW8g4hwoVAhYIxbrZNp0g__PXN5xpc";
-const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-const MODEL_URL = "https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.12/model/";
-const FACE_LIMIT = 0.55;
+if(typeof supabase==="undefined")document.getElementById("msg").textContent="Could not load the database library. Reload.";
+const db=supabase.createClient("https://xifwlykyvjztfmljhfmk.supabase.co","sb_publishable_GuW8g4hwoVAhYIxbrZNp0g__PXN5xpc");
+const MODEL_URL="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.12/model/",FACE_LIMIT=0.55;
+const $=id=>document.getElementById(id);
+const h=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e;};
+let signupMode=false,me=null,session=null,timer=null,clock=null,codeAt=0,hasFace=false,verified=null,busy=false;
+let modelsReady=false,modelsLoading=null,camStream=null,camCancel=false;
 
-const $ = id => document.getElementById(id);
-let signupMode = false;
-let me = null, session = null, timer = null, clock = null, codeAt = 0, lastToken = "", qr = null;
-let scanner = null, busy = false, hasFace = false, verified = null;
-let modelsReady = false, modelsLoading = null, camStream = null, camCancel = false;
+function say(t,ok){$("msg").textContent=t;$("msg").style.color=ok?"#1b7f3b":"#c00";}
+function getLoc(){return new Promise((res,rej)=>{
+if(!navigator.geolocation){rej(new Error("This phone cannot share its location."));return;}
+navigator.geolocation.getCurrentPosition(p=>res({lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy}),
+e=>rej(new Error(e.code===1?"Location is blocked. Allow location for this site and try again.":"Could not get your location. Move near a window and try again.")),
+{enableHighAccuracy:true,timeout:20000,maximumAge:0});});}
 
-function say(t, ok){
-  $("msg").textContent = t;
-  $("msg").style.color = ok ? "#1b7f3b" : "#c00";
-}
-
-function getLoc(){
-  return new Promise((resolve, reject) => {
-    if(!navigator.geolocation){ reject(new Error("This phone cannot share its location.")); return; }
-    navigator.geolocation.getCurrentPosition(
-      p => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }),
-      e => reject(new Error(e.code === 1
-        ? "Location is blocked. Allow location for this site and try again."
-        : "Could not get your location. Move near a window and try again.")),
-      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
-    );
-  });
-}
+/* ---------- Menu and pages ---------- */
+function buildMenu(L){
+const items=L?[["dash","\u{1F3E0} Dashboard"],["courses","\u{1F4DA} Courses"],["attend","\u2705 Attendance"],["pw","\u{1F511} Change password"]]
+:[["dash","\u{1F3E0} Dashboard"],["mark","\u2705 Mark attendance"],["join","\u2795 Join a course"],["pw","\u{1F511} Change password"]];
+const m=$("menu");m.innerHTML="";
+items.forEach(i=>{const b=h("button",null,i[1]);b.onclick=()=>go(i[0]);m.appendChild(b);});
+const o=h("button",null,"\u{1F6AA} Log out");o.onclick=logout;m.appendChild(o);}
+function go(p){say("");document.querySelectorAll(".page").forEach(x=>x.classList.toggle("hidden",x.id!==p));
+$("menu").classList.add("hidden");
+if(p==="dash")loadDash();if(p==="courses"||p==="attend")loadCourses();}
+$("dots").onclick=()=>$("menu").classList.toggle("hidden");
+document.addEventListener("click",e=>{if(!e.target.closest("#menu")&&e.target.id!=="dots")$("menu").classList.add("hidden");});
 
 /* ---------- Sign up / log in ---------- */
-$("toggleBtn").onclick = () => {
-  signupMode = !signupMode;
-  $("signupFields").classList.toggle("hidden", !signupMode);
-  $("mainBtn").textContent = signupMode ? "Create account" : "Log in";
-  $("toggleBtn").textContent = signupMode ? "Have an account? Log in" : "No account? Sign up";
-  say("");
-};
+$("toggleBtn").onclick=()=>{signupMode=!signupMode;$("signupFields").classList.toggle("hidden",!signupMode);
+$("mainBtn").textContent=signupMode?"Create account":"Log in";
+$("toggleBtn").textContent=signupMode?"Have an account? Log in":"No account? Sign up";say("");};
 
-$("mainBtn").onclick = async () => {
-  say("");
-  const email = $("email").value.trim();
-  const password = $("password").value;
-  if(!email || !password){ say("Enter email and password."); return; }
-  say("Please wait...", true);
-
-  try{
-    if(signupMode){
-      const fullName = $("fullName").value.trim();
-      const role = $("role").value;
-      const matric = $("matric").value.trim();
-      if(!fullName){ say("Enter your full name."); return; }
-      if(role === "student" && !matric){ say("Students must enter a matric number."); return; }
-
-      const { data, error } = await db.auth.signUp({
-        email, password,
-        options: {
-          emailRedirectTo: window.location.origin + window.location.pathname,
-          data: { full_name: fullName, role: role, matric_no: role === "student" ? matric : "" }
-        }
-      });
-      if(error){ say(error.message); return; }
-      if(!data.session){
-        say("Account created. Open the link we emailed you, then come back here and log in.", true);
-        return;
-      }
-      say("");
-      await showHome();
-    } else {
-      const { error } = await db.auth.signInWithPassword({ email, password });
-      if(error){ say(error.message); return; }
-      say("");
-      await showHome();
-    }
-  }catch(e){
-    say("Problem: " + (e && e.message ? e.message : e));
-  }
-};
+$("mainBtn").onclick=async()=>{
+say("");const email=$("email").value.trim(),password=$("password").value;
+if(!email||!password){say("Enter email and password.");return;}
+say("Please wait...",true);
+try{
+if(signupMode){
+const fullName=$("fullName").value.trim(),role=$("role").value,matric=$("matric").value.trim();
+if(!fullName){say("Enter your full name.");return;}
+if(role==="student"&&!matric){say("Students must enter a matric number.");return;}
+const{data,error}=await db.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname,
+data:{full_name:fullName,role:role,matric_no:role==="student"?matric:""}}});
+if(error){say(error.message);return;}
+if(!data.session){say("Account created. Open the link we emailed you, then come back here and log in.",true);return;}
+say("");await showHome();
+}else{
+const{error}=await db.auth.signInWithPassword({email,password});
+if(error){say(error.message);return;}
+say("");await showHome();}
+}catch(e){say("Problem: "+(e&&e.message?e.message:e));}};
 
 async function showHome(){
-  const { data: { user } } = await db.auth.getUser();
-  if(!user){ return; }
+const{data:{user}}=await db.auth.getUser();if(!user)return;
+let{data:profile}=await db.from("profiles").select("*").eq("id",user.id).maybeSingle();
+if(!profile){const m=user.user_metadata||{};
+if(!m.full_name||!m.role){say("This account has no profile details. Please sign up with a new email.");await db.auth.signOut();return;}
+const{error:pe}=await db.from("profiles").insert({id:user.id,full_name:m.full_name,role:m.role,matric_no:m.matric_no?m.matric_no:null});
+if(pe){say("Profile error: "+pe.message);return;}
+profile=(await db.from("profiles").select("*").eq("id",user.id).single()).data;}
+me=profile;
+$("authBox").classList.add("hidden");$("top").classList.remove("hidden");$("app").classList.remove("hidden");
+buildMenu(me.role==="lecturer");go("dash");
+if(me.role==="student")checkEnrolled();}
 
-  let { data: profile } = await db.from("profiles").select("*").eq("id", user.id).maybeSingle();
+async function logout(){
+camCancel=true;verified=null;await closeCam();stopLive();$("rep").classList.add("hidden");
+await db.auth.signOut();me=null;
+$("app").classList.add("hidden");$("top").classList.add("hidden");$("menu").classList.add("hidden");
+$("authBox").classList.remove("hidden");say("");}
 
-  if(!profile){
-    const m = user.user_metadata || {};
-    if(!m.full_name || !m.role){
-      say("This account has no profile details. Please sign up with a new email.");
-      await db.auth.signOut();
-      return;
-    }
-    const { error: pErr } = await db.from("profiles").insert({
-      id: user.id, full_name: m.full_name, role: m.role,
-      matric_no: m.matric_no ? m.matric_no : null
-    });
-    if(pErr){ say("Profile error: " + pErr.message); return; }
-    const res = await db.from("profiles").select("*").eq("id", user.id).single();
-    profile = res.data;
-  }
+/* ---------- Dashboard ---------- */
+async function renderMine(box){
+const{data,error}=await db.rpc("my_courses");box.innerHTML="";
+if(error){box.textContent=error.message;return;}
+if(!data||!data.length){box.textContent="You have not joined any course yet. Open the menu and tap Join a course.";return;}
+data.forEach(c=>{const d=h("div","box");d.style.margin="8px 0";d.style.boxShadow="none";d.style.border="1px solid #e3e8ef";
+d.appendChild(h("b",null,c.code+(c.title?" - "+c.title:"")));
+const pct=Number(c.total)>0?Math.round(Number(c.attended)/Number(c.total)*100):0;
+d.appendChild(h("div","small","Attended "+c.attended+" of "+c.total+" ("+pct+"%)"));
+const b=h("div","bar");const i=document.createElement("i");i.style.width=pct+"%";b.appendChild(i);d.appendChild(b);box.appendChild(d);});}
 
-  me = profile;
-  $("authBox").classList.add("hidden");
-  $("homeBox").classList.remove("hidden");
-  $("welcome").textContent = "Welcome, " + profile.full_name;
-  $("roleText").textContent = "You are logged in as a " + profile.role + ".";
+async function loadDash(){
+$("welcome").textContent="Welcome, "+me.full_name;
+$("roleText").textContent=me.role==="lecturer"?"Lecturer":("Student"+(me.matric_no?" \u00B7 "+me.matric_no:""));
+const b=$("dashBody");b.innerHTML="";
+if(me.role==="lecturer"){
+const{data}=await db.from("courses").select("id").eq("lecturer_id",me.id);
+const t=h("div","tile");t.appendChild(h("div","num",String((data||[]).length)));t.appendChild(h("div","small","Courses"));b.appendChild(t);
+const s=h("button",null,"Start a class");s.onclick=()=>go("attend");b.appendChild(s);
+}else{b.appendChild(h("h3",null,"My courses"));const w=h("div");b.appendChild(w);await renderMine(w);}}
 
-  if(profile.role === "lecturer"){
-    $("lecturerBox").classList.remove("hidden");
-    loadCourses();
-  } else {
-    $("studentBox").classList.remove("hidden");
-    loadMyCourses();
-    checkEnrolled();
-  }
-}
-
-/* ---------- Lecturer ---------- */
+/* ---------- Lecturer: courses ---------- */
 async function loadCourses(){
-  const { data, error } = await db.from("courses").select("*")
-    .eq("lecturer_id", me.id).order("created_at");
-  if(error){ say(error.message); return; }
-  const list = $("courseList");
-  list.innerHTML = "";
-  if(!data || data.length === 0){ list.textContent = "No courses yet."; return; }
-  data.forEach(c => {
-    const d = document.createElement("div");
-    d.className = "course";
-    const t = document.createElement("div");
-    t.textContent = c.code + (c.title ? " - " + c.title : "");
-    const j = document.createElement("div");
-    j.className = "small";
-    j.appendChild(document.createTextNode("Join code for students: "));
-    const jc = document.createElement("span");
-    jc.className = "joincode";
-    jc.textContent = c.join_code || "(run the database update)";
-    j.appendChild(jc);
-    const b = document.createElement("button");
-    b.textContent = "Start class";
-    b.onclick = () => startSession(c);
-    const r = document.createElement("button");
-    r.textContent = "View report";
-    r.style.background = "#455a64";
-    r.onclick = () => showReport(c);
-    d.appendChild(t);
-    d.appendChild(j);
-    d.appendChild(b);
-    d.appendChild(r);
-    list.appendChild(d);
-  });
-}
+const{data,error}=await db.from("courses").select("*").eq("lecturer_id",me.id).order("created_at");
+if(error){say(error.message);return;}
+const cl=$("courseList"),al=$("attList");cl.innerHTML="";al.innerHTML="";al.appendChild(h("h3",null,"Choose a course"));
+if(!data||!data.length){cl.textContent="No courses yet.";al.appendChild(h("p","small","Add a course first (menu, then Courses)."));return;}
+data.forEach(c=>{
+const name=c.code+(c.title?" - "+c.title:"");
+const d=h("div");d.style.cssText="border:1px solid #e3e8ef;border-radius:10px;padding:10px;margin:8px 0";
+d.appendChild(h("b",null,name));
+const j=h("div","small","Join code for students: ");j.appendChild(h("span","jc",c.join_code||"(run the database update)"));d.appendChild(j);cl.appendChild(d);
+const e=h("div");e.style.cssText=d.style.cssText;e.appendChild(h("b",null,name));
+const b=h("button",null,"Start class");b.onclick=()=>startSession(c);
+const r=h("button","g","View report");r.onclick=()=>showReport(c);
+e.appendChild(b);e.appendChild(r);al.appendChild(e);});}
 
-$("addCourse").onclick = async () => {
-  say("");
-  const code = $("courseCode").value.trim();
-  const title = $("courseTitle").value.trim();
-  if(!code){ say("Enter a course code."); return; }
-  const { error } = await db.from("courses").insert({ lecturer_id: me.id, code: code, title: title });
-  if(error){ say(error.message); return; }
-  $("courseCode").value = "";
-  $("courseTitle").value = "";
-  loadCourses();
-};
+$("addCourse").onclick=async()=>{
+say("");const code=$("courseCode").value.trim(),title=$("courseTitle").value.trim();
+if(!code){say("Enter a course code.");return;}
+const{error}=await db.from("courses").insert({lecturer_id:me.id,code:code,title:title});
+if(error){say(error.message);return;}
+$("courseCode").value="";$("courseTitle").value="";say("Course added.",true);loadCourses();};
 
+/* ---------- Lecturer: live class ---------- */
 async function startSession(course){
-  say("Getting your location...", true);
-  let loc;
-  try{ loc = await getLoc(); }catch(e){ say(e.message); return; }
-  if(loc.acc > 300){
-    say("Your location is too weak (about " + Math.round(loc.acc) + " m). Move near a window or outside and try again.");
-    return;
-  }
-  const { data: sid, error } = await db.rpc("start_session", {
-    p_course: course.id, p_lat: loc.lat, p_lng: loc.lng, p_acc: loc.acc
-  });
-  if(error){ say(error.message); return; }
-  session = { id: sid };
-  say("");
-  $("qrTitle").textContent = course.code;
-  $("courseArea").classList.add("hidden");
-  $("qrBox").classList.remove("hidden");
-  await makeCode();
-  refreshQR();
-  timer = setInterval(refreshQR, 5000);
-  clock = setInterval(tick, 1000);
-}
+say("Getting your location...",true);let loc;
+try{loc=await getLoc();}catch(e){say(e.message);return;}
+if(loc.acc>300){say("Your location is too weak (about "+Math.round(loc.acc)+" m). Move near a window or outside and try again.");return;}
+const{data:sid,error}=await db.rpc("start_session",{p_course:course.id,p_lat:loc.lat,p_lng:loc.lng,p_acc:loc.acc});
+if(error){say(error.message);return;}
+session={id:sid};say("");
+$("qrTitle").textContent=course.code;$("attList").classList.add("hidden");$("rep").classList.add("hidden");$("live").classList.remove("hidden");
+await makeCode();refreshCount();timer=setInterval(refreshCount,5000);clock=setInterval(tick,1000);}
 
 async function makeCode(){
-  if(!session) return;
-  const { data, error } = await db.rpc("new_board_code", { p_session: session.id });
-  if(error){ say(error.message); return; }
-  $("boardCode").textContent = data;
-  codeAt = Date.now();
-  tick();
-}
+if(!session)return;
+const{data,error}=await db.rpc("new_board_code",{p_session:session.id});
+if(error){say(error.message);return;}
+$("boardCode").textContent=data;codeAt=Date.now();tick();}
 
 function tick(){
-  if(!codeAt) return;
-  const left = 600 - Math.floor((Date.now() - codeAt) / 1000);
-  if(left > 0){
-    $("codeTimer").textContent = "This code works for " + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") + " more";
-  } else {
-    $("codeTimer").textContent = "Code expired. Tap New code.";
-  }
-}
+if(!codeAt)return;const left=600-Math.floor((Date.now()-codeAt)/1000);
+$("codeTimer").textContent=left>0?"This code works for "+Math.floor(left/60)+":"+String(left%60).padStart(2,"0")+" more":"Code expired. Tap New code.";}
 
-$("newCodeBtn").onclick = () => { say(""); makeCode(); };
+$("newCodeBtn").onclick=()=>{say("");makeCode();};
 
-async function refreshQR(){
-  if(!session) return;
-  const { data, error } = await db.rpc("get_qr_token", { p_session: session.id });
-  if(!error && data !== lastToken){
-    lastToken = data;
-    if(!qr){
-      qr = new QRCode($("qrcode"), { text: data, width: 240, height: 240 });
-    } else {
-      qr.clear();
-      qr.makeCode(data);
-    }
-  }
-  const { count } = await db.from("attendance")
-    .select("id", { count: "exact", head: true }).eq("session_id", session.id);
-  $("count").textContent = count || 0;
-}
+async function refreshCount(){
+if(!session)return;
+const{count}=await db.from("attendance").select("id",{count:"exact",head:true}).eq("session_id",session.id);
+$("count").textContent=count||0;}
 
-function stopQR(){
-  clearInterval(timer);
-  clearInterval(clock);
-  timer = null; clock = null; session = null; lastToken = ""; qr = null; codeAt = 0;
-  $("qrcode").innerHTML = "";
-  $("boardCode").textContent = "------";
-  $("codeTimer").textContent = "";
-  $("count").textContent = "0";
-  $("qrBox").classList.add("hidden");
-  $("courseArea").classList.remove("hidden");
-}
+function stopLive(){
+clearInterval(timer);clearInterval(clock);timer=null;clock=null;session=null;codeAt=0;
+$("boardCode").textContent="------";$("codeTimer").textContent="";$("count").textContent="0";
+$("live").classList.add("hidden");$("attList").classList.remove("hidden");}
 
-$("endBtn").onclick = async () => {
-  if(session){
-    await db.from("class_sessions").update({ is_open: false }).eq("id", session.id);
-  }
-  stopQR();
-};
+$("endBtn").onclick=async()=>{
+if(session)await db.from("class_sessions").update({is_open:false}).eq("id",session.id);
+stopLive();};
 
-/* ---------- Lecturer report ---------- */
-function safeCell(v){
-  let s = String(v == null ? "" : v);
-  if(/^[=+\-@]/.test(s)) s = "'" + s;
-  return '"' + s.replace(/"/g, '""') + '"';
-}
-
+/* ---------- Lecturer: report ---------- */
+function cell(v){let s=String(v==null?"":v);if(/^[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';}
 function showReport(course){
-  say("");
-  const old = $("reportBox");
-  if(old) old.remove();
-  $("courseArea").classList.add("hidden");
-
-  const box = document.createElement("div");
-  box.id = "reportBox";
-  const h = document.createElement("h3");
-  h.textContent = course.code + " attendance";
-  const holder = document.createElement("div");
-  holder.textContent = "Loading...";
-  const csvBtn = document.createElement("button");
-  csvBtn.textContent = "Download CSV";
-  csvBtn.className = "hidden";
-  const back = document.createElement("button");
-  back.textContent = "Back";
-  back.style.background = "#455a64";
-  back.onclick = () => { box.remove(); $("courseArea").classList.remove("hidden"); };
-  box.appendChild(h);
-  box.appendChild(holder);
-  box.appendChild(csvBtn);
-  box.appendChild(back);
-  $("lecturerBox").appendChild(box);
-
-  db.rpc("course_report", { p_course: course.id }).then(({ data, error }) => {
-    if(error){ holder.textContent = ""; say(error.message); return; }
-    if(!data || data.length === 0){
-      holder.textContent = "No students have joined yet. Share the join code " + course.join_code + " with your class.";
-      return;
-    }
-    const total = data[0].total;
-    holder.innerHTML = "";
-    const info = document.createElement("p");
-    info.textContent = "Students joined: " + data.length + " | Classes held: " + total;
-    holder.appendChild(info);
-
-    const wrap = document.createElement("div");
-    wrap.style.overflowX = "auto";
-    const table = document.createElement("table");
-    table.style.width = "100%";
-    table.style.borderCollapse = "collapse";
-    table.style.fontSize = "14px";
-
-    const head = document.createElement("tr");
-    ["Name", "Matric", "Attended", "%"].forEach(x => {
-      const th = document.createElement("th");
-      th.textContent = x;
-      th.style.textAlign = "left";
-      th.style.borderBottom = "2px solid #ccc";
-      th.style.padding = "6px 4px";
-      head.appendChild(th);
-    });
-    table.appendChild(head);
-
-    const lines = [["Name", "Matric", "Attended", "Total", "Percent"]];
-    data.forEach(row => {
-      const pct = total > 0 ? Math.round(Number(row.attended) / Number(total) * 100) : 0;
-      const tr = document.createElement("tr");
-      [row.full_name, row.matric_no || "", row.attended + "/" + total, pct + "%"].forEach(x => {
-        const td = document.createElement("td");
-        td.textContent = x;
-        td.style.borderBottom = "1px solid #eee";
-        td.style.padding = "6px 4px";
-        if(Number(row.attended) === 0) td.style.color = "#c62828";
-        tr.appendChild(td);
-      });
-      table.appendChild(tr);
-      lines.push([row.full_name, row.matric_no || "", row.attended, total, pct + "%"]);
-    });
-    wrap.appendChild(table);
-    holder.appendChild(wrap);
-
-    csvBtn.classList.remove("hidden");
-    csvBtn.onclick = () => {
-      const csv = lines.map(l => l.map(safeCell).join(",")).join("\n");
-      const blob = new Blob([csv], { type: "text/csv" });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
-      a.download = course.code.replace(/\s+/g, "_") + "_attendance.csv";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-    };
-  });
-}
+say("");const box=$("rep");box.innerHTML="";box.classList.remove("hidden");$("attList").classList.add("hidden");
+box.appendChild(h("h3",null,course.code+" attendance"));
+const holder=h("div",null,"Loading...");box.appendChild(holder);
+const csv=h("button",null,"Download CSV");csv.className="hidden";box.appendChild(csv);
+const back=h("button","g","Back");back.onclick=()=>{box.classList.add("hidden");$("attList").classList.remove("hidden");};box.appendChild(back);
+db.rpc("course_report",{p_course:course.id}).then(({data,error})=>{
+if(error){holder.textContent="";say(error.message);return;}
+if(!data||!data.length){holder.textContent="No students have joined yet. Share the join code "+course.join_code+" with your class.";return;}
+const total=data[0].total;holder.innerHTML="";
+holder.appendChild(h("p",null,"Students joined: "+data.length+" | Classes held: "+total));
+const wrap=h("div");wrap.style.overflowX="auto";
+const tb=h("table");tb.style.cssText="width:100%;border-collapse:collapse;font-size:14px";
+const hd=h("tr");["Name","Matric","Attended","%"].forEach(x=>{const th=h("th",null,x);th.style.cssText="text-align:left;border-bottom:2px solid #ccc;padding:6px 4px";hd.appendChild(th);});tb.appendChild(hd);
+const lines=[["Name","Matric","Attended","Total","Percent"]];
+data.forEach(r=>{const pct=total>0?Math.round(Number(r.attended)/Number(total)*100):0;const tr=h("tr");
+[r.full_name,r.matric_no||"",r.attended+"/"+total,pct+"%"].forEach(x=>{const td=h("td",null,x);td.style.cssText="border-bottom:1px solid #eee;padding:6px 4px";if(Number(r.attended)===0)td.style.color="#c62828";tr.appendChild(td);});
+tb.appendChild(tr);lines.push([r.full_name,r.matric_no||"",r.attended,total,pct+"%"]);});
+wrap.appendChild(tb);holder.appendChild(wrap);csv.classList.remove("hidden");
+csv.onclick=()=>{const t=lines.map(l=>l.map(cell).join(",")).join("\n");
+const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([t],{type:"text/csv"}));
+a.download=course.code.replace(/\s+/g,"_")+"_attendance.csv";document.body.appendChild(a);a.click();a.remove();};});}
 
 /* ---------- Face check ---------- */
 function loadModels(){
-  if(modelsReady) return Promise.resolve();
-  if(!modelsLoading){
-    modelsLoading = Promise.all([
-      faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
-      faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
-      faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL)
-    ]).then(() => { modelsReady = true; })
-      .catch(e => { modelsLoading = null; throw e; });
-  }
-  return modelsLoading;
-}
-
-function dist(a, b){ return Math.hypot(a.x - b.x, a.y - b.y); }
-function ear(eye){
-  return (dist(eye[1], eye[5]) + dist(eye[2], eye[4])) / (2 * dist(eye[0], eye[3]));
-}
-
-async function closeCam(){
-  if(camStream){ camStream.getTracks().forEach(t => t.stop()); camStream = null; }
-  $("cam").srcObject = null;
-  $("camBox").classList.add("hidden");
-}
-
-$("camCancel").onclick = () => { camCancel = true; };
+if(modelsReady)return Promise.resolve();
+if(!modelsLoading){modelsLoading=Promise.all([faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL)])
+.then(()=>{modelsReady=true;}).catch(e=>{modelsLoading=null;throw e;});}
+return modelsLoading;}
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const ear=e=>(dist(e[1],e[5])+dist(e[2],e[4]))/(2*dist(e[0],e[3]));
+async function closeCam(){if(camStream){camStream.getTracks().forEach(t=>t.stop());camStream=null;}$("cam").srcObject=null;$("camBox").classList.add("hidden");}
+$("camCancel").onclick=()=>{camCancel=true;};
 
 async function faceCapture(){
-  camCancel = false;
-  $("camBox").classList.remove("hidden");
-  $("camMsg").textContent = "Loading face check...";
-  try{
-    await loadModels();
-    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
-  }catch(e){
-    await closeCam();
-    say("Could not start face check. Allow camera permission and check your internet.");
-    return null;
-  }
-  const v = $("cam");
-  v.srcObject = camStream;
-  await v.play();
-  const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.4 });
-  const end = Date.now() + 40000;
-  let maxE = 0, closedSeen = false, live = false;
-  $("camMsg").textContent = "Looking for your face...";
-
-  while(Date.now() < end && !camCancel){
-    const r = await faceapi.detectSingleFace(v, opts).withFaceLandmarks();
-    if(!r){
-      $("camMsg").textContent = "No face found. Hold the phone at eye level, facing the light.";
-    } else {
-      const lm = r.landmarks;
-      const e = (ear(lm.getLeftEye()) + ear(lm.getRightEye())) / 2;
-      const info = " (eye openness " + e.toFixed(2) + ")";
-      if(!closedSeen){
-        if(e > maxE) maxE = e;
-        if(maxE > 0.2 && e < maxE * 0.8){
-          closedSeen = true;
-          $("camMsg").textContent = "Good. Now open your eyes." + info;
-        } else {
-          $("camMsg").textContent = "Face found. Close your eyes for 1 second, then open." + info;
-        }
-      } else if(e > maxE * 0.88){
-        live = true;
-        break;
-      } else {
-        $("camMsg").textContent = "Now open your eyes." + info;
-      }
-    }
-    await new Promise(res => setTimeout(res, 60));
-  }
-
-  let desc = null;
-  if(live){
-    $("camMsg").textContent = "Hold still...";
-    for(let i = 0; i < 4 && !desc && !camCancel; i++){
-      const r2 = await faceapi.detectSingleFace(v, opts).withFaceLandmarks().withFaceDescriptor();
-      if(r2) desc = r2.descriptor;
-    }
-  }
-  await closeCam();
-  if(!desc){
-    say(camCancel ? "Cancelled." : "Face check failed. Face the light, remove sunglasses, and try again.");
-  }
-  return desc;
-}
+camCancel=false;$("camBox").classList.remove("hidden");$("camMsg").textContent="Loading face check...";
+try{await loadModels();camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user"},audio:false});}
+catch(e){await closeCam();say("Could not start face check. Allow camera permission and check your internet.");return null;}
+const v=$("cam");v.srcObject=camStream;await v.play();
+const opts=new faceapi.TinyFaceDetectorOptions({inputSize:320,scoreThreshold:0.4});
+const end=Date.now()+40000;let maxE=0,closed=false,live=false;
+$("camMsg").textContent="Looking for your face...";
+while(Date.now()<end&&!camCancel){
+const r=await faceapi.detectSingleFace(v,opts).withFaceLandmarks();
+if(!r){$("camMsg").textContent="No face found. Hold the phone at eye level, facing the light.";}
+else{const lm=r.landmarks,e=(ear(lm.getLeftEye())+ear(lm.getRightEye()))/2,info=" (eye openness "+e.toFixed(2)+")";
+if(!closed){if(e>maxE)maxE=e;
+if(maxE>0.2&&e<maxE*0.8){closed=true;$("camMsg").textContent="Good. Now open your eyes."+info;}
+else $("camMsg").textContent="Face found. Close your eyes for 1 second, then open."+info;}
+else if(e>maxE*0.88){live=true;break;}
+else $("camMsg").textContent="Now open your eyes."+info;}
+await new Promise(r=>setTimeout(r,60));}
+let desc=null;
+if(live){$("camMsg").textContent="Hold still...";
+for(let i=0;i<4&&!desc&&!camCancel;i++){const r2=await faceapi.detectSingleFace(v,opts).withFaceLandmarks().withFaceDescriptor();if(r2)desc=r2.descriptor;}}
+await closeCam();
+if(!desc)say(camCancel?"Cancelled.":"Face check failed. Face the light, remove sunglasses, and try again.");
+return desc;}
 
 async function checkEnrolled(){
-  const { data } = await db.from("face_templates").select("student_id")
-    .eq("student_id", me.id).maybeSingle();
-  hasFace = !!data;
-  $("enrolBox").classList.toggle("hidden", hasFace);
-  $("scanArea").classList.toggle("hidden", !hasFace);
-  loadModels().catch(() => {});
-}
-
-$("enrolBtn").onclick = async () => {
-  say("");
-  const d = await faceCapture();
-  if(!d) return;
-  const { error } = await db.from("face_templates")
-    .upsert({ student_id: me.id, descriptor: Array.from(d) });
-  if(error){ say(error.message); return; }
-  say("Face registered. You can now mark attendance.", true);
-  checkEnrolled();
-};
-
-/* ---------- Student: courses ---------- */
-async function loadMyCourses(){
-  const { data, error } = await db.rpc("my_courses");
-  const box = $("myCourses");
-  box.innerHTML = "";
-  if(error){ box.textContent = error.message; return; }
-  if(!data || data.length === 0){
-    box.textContent = "You have not joined any course yet.";
-    return;
-  }
-  data.forEach(c => {
-    const d = document.createElement("div");
-    d.className = "course";
-    d.textContent = c.code + (c.title ? " - " + c.title : "") + ": attended " + c.attended + " of " + c.total;
-    box.appendChild(d);
-  });
-}
-
-$("joinBtn").onclick = async () => {
-  const v = $("joinCode").value.trim();
-  if(v.length !== 6){ say("Enter the 6-character join code."); return; }
-  say("");
-  const { data, error } = await db.rpc("join_course", { p_code: v });
-  if(error){ say(error.message); return; }
-  $("joinCode").value = "";
-  say("You joined " + data + ".", true);
-  loadMyCourses();
-};
-
-/* ---------- Student: mark attendance ---------- */
-$("verifyBtn").onclick = async () => {
-  if(busy) return;
-  busy = true;
-  say("");
-  $("codeStep").classList.add("hidden");
-  verified = null;
-  try{
-    const { data: t, error: te } = await db.from("face_templates")
-      .select("descriptor").eq("student_id", me.id).single();
-    if(te){ say(te.message); return; }
-
-    say("Getting your location...", true);
-    let loc;
-    try{ loc = await getLoc(); }catch(e){ say(e.message); return; }
-    say("");
-
-    const desc = await faceCapture();
-    if(!desc) return;
-
-    const d = faceapi.euclideanDistance(desc, new Float32Array(t.descriptor));
-    if(d > FACE_LIMIT){
-      say("Face does not match your registered face. Try again in better light.");
-      return;
-    }
-
-    verified = { loc: loc, at: Date.now() };
-    $("codeStep").classList.remove("hidden");
-    say("Verified. Enter the code from the board within 3 minutes.", true);
-  } finally {
-    busy = false;
-  }
-};
-
-async function submitCode(mode, value){
-  if(!verified || Date.now() - verified.at > 180000){
-    verified = null;
-    $("codeStep").classList.add("hidden");
-    say("Verification expired. Tap Mark attendance again.");
-    return;
-  }
-  const { data, error } = await db.rpc("mark_attendance", {
-    p_mode: mode, p_value: value,
-    p_lat: verified.loc.lat, p_lng: verified.loc.lng, p_acc: verified.loc.acc
-  });
-  if(error){ say(error.message); return; }
-  verified = null;
-  $("codeStep").classList.add("hidden");
-  $("codeInput").value = "";
-  const i = data.indexOf(":");
-  const status = data.substring(0, i);
-  const code = data.substring(i + 1);
-  if(status === "OK"){
-    say("Attendance marked for " + code + ".", true);
-  } else {
-    say("You already marked attendance for " + code + ".", true);
-  }
-  loadMyCourses();
-}
-
-$("codeBtn").onclick = async () => {
-  const v = $("codeInput").value.trim();
-  if(v.length !== 6){ say("Enter the 6-character code."); return; }
-  say("");
-  await submitCode("code", v);
-};
-
-async function startScan(){
-  say("");
-  $("scanBtn").classList.add("hidden");
-  $("stopScanBtn").classList.remove("hidden");
-  scanner = new Html5Qrcode("reader");
-  try{
-    await scanner.start({ facingMode: "environment" }, { fps: 10, qrbox: 240 }, onScan, () => {});
-  }catch(e){
-    say("Could not open the camera. Allow camera permission and try again.");
-    await stopScan();
-  }
-}
-
-async function stopScan(){
-  if(scanner){
-    try{ await scanner.stop(); }catch(e){}
-    try{ scanner.clear(); }catch(e){}
-    scanner = null;
-  }
-  $("stopScanBtn").classList.add("hidden");
-  $("scanBtn").classList.remove("hidden");
-}
-
-async function onScan(text){
-  if(busy) return;
-  busy = true;
-  await stopScan();
-  try{
-    await submitCode("qr", text);
-  } finally {
-    busy = false;
-  }
-}
-
-$("scanBtn").onclick = startScan;
-$("stopScanBtn").onclick = stopScan;
-
-$("logoutBtn").onclick = async () => {
-  camCancel = true;
-  verified = null;
-  await stopScan();
-  await closeCam();
-  const rb = $("reportBox");
-  if(rb) rb.remove();
-  stopQR();
-  await db.auth.signOut();
-  $("homeBox").classList.add("hidden");
-  $("lecturerBox").classList.add("hidden");
-  $("studentBox").classList.add("hidden");
-  $("codeStep").classList.add("hidden");
-  $("authBox").classList.remove("hidden");
-  say("");
-};
-
-showHome();
-</script>
-</body>
-</html>
+const{data}=await db.from("face_templates").select("student_id").eq("student_id",me.id).maybeSingl
