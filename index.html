@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+ <!DOCTYPE html>
 <html>
 <head>
 <meta charset="UTF-8">
@@ -6,6 +6,7 @@
 <title>Class Attendance</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
 <style>
   body{font-family:sans-serif;background:#f4f6f8;margin:0;padding:20px}
   .card{max-width:380px;margin:30px auto;background:#fff;padding:24px;border-radius:12px;box-shadow:0 2px 10px rgba(0,0,0,.1)}
@@ -14,7 +15,7 @@
   button{background:#1a73e8;color:#fff;border:none;cursor:pointer}
   button.link{background:none;color:#1a73e8;border:none}
   button.red{background:#c62828}
-  #msg{color:#c00;text-align:center;min-height:20px}
+  #msg{text-align:center;min-height:20px;color:#c00}
   .hidden{display:none}
   .course{border:1px solid #ddd;border-radius:8px;padding:10px;margin:8px 0}
   #qrcode{display:flex;justify-content:center;margin:16px 0}
@@ -46,7 +47,10 @@
     <p id="roleText"></p>
 
     <div id="studentBox" class="hidden">
-      <p>Scanning to mark attendance comes in the next step.</p>
+      <p>Classes attended: <b id="myCount">0</b></p>
+      <button id="scanBtn">Scan class QR</button>
+      <div id="reader" style="width:100%"></div>
+      <button class="red hidden" id="stopScanBtn">Cancel scan</button>
     </div>
 
     <div id="lecturerBox" class="hidden">
@@ -81,8 +85,12 @@ const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 const $ = id => document.getElementById(id);
 let signupMode = false;
 let me = null, session = null, timer = null, lastToken = "", qr = null;
+let scanner = null, busy = false;
 
-function say(t){ $("msg").textContent = t; }
+function say(t, ok){
+  $("msg").textContent = t;
+  $("msg").style.color = ok ? "#1b7f3b" : "#c00";
+}
 
 $("toggleBtn").onclick = () => {
   signupMode = !signupMode;
@@ -114,7 +122,7 @@ $("mainBtn").onclick = async () => {
     });
     if(error){ say(error.message); return; }
     if(!data.session){
-      say("Account created. Open the link we emailed you, then come back here and log in.");
+      say("Account created. Open the link we emailed you, then come back here and log in.", true);
       return;
     }
     showHome();
@@ -158,9 +166,11 @@ async function showHome(){
     loadCourses();
   } else {
     $("studentBox").classList.remove("hidden");
+    loadMyCount();
   }
 }
 
+/* ---------- Lecturer ---------- */
 async function loadCourses(){
   const { data, error } = await db.from("courses").select("*")
     .eq("lecturer_id", me.id).order("created_at");
@@ -241,7 +251,59 @@ $("endBtn").onclick = async () => {
   stopQR();
 };
 
+/* ---------- Student ---------- */
+async function loadMyCount(){
+  const { count } = await db.from("attendance")
+    .select("id", { count: "exact", head: true }).eq("student_id", me.id);
+  $("myCount").textContent = count || 0;
+}
+
+async function startScan(){
+  say("");
+  $("scanBtn").classList.add("hidden");
+  $("stopScanBtn").classList.remove("hidden");
+  scanner = new Html5Qrcode("reader");
+  try{
+    await scanner.start({ facingMode: "environment" }, { fps: 10, qrbox: 240 }, onScan, () => {});
+  }catch(e){
+    say("Could not open the camera. Allow camera permission and try again.");
+    await stopScan();
+  }
+}
+
+async function stopScan(){
+  if(scanner){
+    try{ await scanner.stop(); }catch(e){}
+    try{ scanner.clear(); }catch(e){}
+    scanner = null;
+  }
+  $("stopScanBtn").classList.add("hidden");
+  $("scanBtn").classList.remove("hidden");
+}
+
+async function onScan(text){
+  if(busy) return;
+  busy = true;
+  await stopScan();
+  const { data, error } = await db.rpc("mark_attendance", { p_token: text });
+  busy = false;
+  if(error){ say(error.message); return; }
+  const i = data.indexOf(":");
+  const status = data.substring(0, i);
+  const code = data.substring(i + 1);
+  if(status === "OK"){
+    say("Attendance marked for " + code + " (selfie check comes next).", true);
+  } else {
+    say("You already marked attendance for " + code + ".", true);
+  }
+  loadMyCount();
+}
+
+$("scanBtn").onclick = startScan;
+$("stopScanBtn").onclick = stopScan;
+
 $("logoutBtn").onclick = async () => {
+  await stopScan();
   stopQR();
   await db.auth.signOut();
   $("homeBox").classList.add("hidden");
