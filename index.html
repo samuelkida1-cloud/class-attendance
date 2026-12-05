@@ -74,15 +74,18 @@ $("mainBtn").onclick = async () => {
     if(!fullName){ say("Enter your full name."); return; }
     if(role === "student" && !matric){ say("Students must enter a matric number."); return; }
 
-    const { data, error } = await db.auth.signUp({ email, password });
-    if(error){ say(error.message); return; }
-    if(!data.session){ say("Account created. Check your email to confirm, then log in."); return; }
-
-    const { error: pErr } = await db.from("profiles").insert({
-      id: data.user.id, full_name: fullName, role: role,
-      matric_no: role === "student" ? matric : null
+    const { data, error } = await db.auth.signUp({
+      email, password,
+      options: {
+        emailRedirectTo: window.location.origin + window.location.pathname,
+        data: { full_name: fullName, role: role, matric_no: role === "student" ? matric : "" }
+      }
     });
-    if(pErr){ say("Profile error: " + pErr.message); return; }
+    if(error){ say(error.message); return; }
+    if(!data.session){
+      say("Account created. Open the link we emailed you, then come back here and log in.");
+      return;
+    }
     showHome();
   } else {
     const { error } = await db.auth.signInWithPassword({ email, password });
@@ -94,8 +97,25 @@ $("mainBtn").onclick = async () => {
 async function showHome(){
   const { data: { user } } = await db.auth.getUser();
   if(!user){ return; }
-  const { data: profile } = await db.from("profiles").select("*").eq("id", user.id).single();
-  if(!profile){ say("No profile found for this account."); return; }
+
+  let { data: profile } = await db.from("profiles").select("*").eq("id", user.id).maybeSingle();
+
+  if(!profile){
+    const m = user.user_metadata || {};
+    if(!m.full_name || !m.role){
+      say("This account has no profile details. Please sign up with a new email.");
+      await db.auth.signOut();
+      return;
+    }
+    const { error: pErr } = await db.from("profiles").insert({
+      id: user.id, full_name: m.full_name, role: m.role,
+      matric_no: m.matric_no ? m.matric_no : null
+    });
+    if(pErr){ say("Profile error: " + pErr.message); return; }
+    const res = await db.from("profiles").select("*").eq("id", user.id).single();
+    profile = res.data;
+  }
+
   $("authBox").classList.add("hidden");
   $("homeBox").classList.remove("hidden");
   $("welcome").textContent = "Welcome, " + profile.full_name;
