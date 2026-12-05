@@ -119,6 +119,7 @@ function say(t, ok){
   $("msg").style.color = ok ? "#1b7f3b" : "#c00";
 }
 
+/* ---------- Sign up / log in ---------- */
 $("toggleBtn").onclick = () => {
   signupMode = !signupMode;
   $("signupFields").classList.toggle("hidden", !signupMode);
@@ -214,8 +215,13 @@ async function loadCourses(){
     const b = document.createElement("button");
     b.textContent = "Start class";
     b.onclick = () => startSession(c);
+    const r = document.createElement("button");
+    r.textContent = "View report";
+    r.style.background = "#455a64";
+    r.onclick = () => showReport(c);
     d.appendChild(t);
     d.appendChild(b);
+    d.appendChild(r);
     list.appendChild(d);
   });
 }
@@ -281,6 +287,99 @@ $("endBtn").onclick = async () => {
   stopQR();
 };
 
+/* ---------- Lecturer report ---------- */
+function safeCell(v){
+  let s = String(v == null ? "" : v);
+  if(/^[=+\-@]/.test(s)) s = "'" + s;
+  return '"' + s.replace(/"/g, '""') + '"';
+}
+
+function showReport(course){
+  say("");
+  const old = $("reportBox");
+  if(old) old.remove();
+  $("courseArea").classList.add("hidden");
+
+  const box = document.createElement("div");
+  box.id = "reportBox";
+  const h = document.createElement("h3");
+  h.textContent = course.code + " attendance";
+  const holder = document.createElement("div");
+  holder.textContent = "Loading...";
+  const csvBtn = document.createElement("button");
+  csvBtn.textContent = "Download CSV";
+  csvBtn.className = "hidden";
+  const back = document.createElement("button");
+  back.textContent = "Back";
+  back.style.background = "#455a64";
+  back.onclick = () => { box.remove(); $("courseArea").classList.remove("hidden"); };
+  box.appendChild(h);
+  box.appendChild(holder);
+  box.appendChild(csvBtn);
+  box.appendChild(back);
+  $("lecturerBox").appendChild(box);
+
+  db.rpc("course_report", { p_course: course.id }).then(({ data, error }) => {
+    if(error){ holder.textContent = ""; say(error.message); return; }
+    if(!data || data.length === 0){
+      holder.textContent = "No attendance recorded yet.";
+      return;
+    }
+    const total = data[0].total;
+    holder.innerHTML = "";
+    const info = document.createElement("p");
+    info.textContent = "Classes held: " + total;
+    holder.appendChild(info);
+
+    const wrap = document.createElement("div");
+    wrap.style.overflowX = "auto";
+    const table = document.createElement("table");
+    table.style.width = "100%";
+    table.style.borderCollapse = "collapse";
+    table.style.fontSize = "14px";
+
+    const head = document.createElement("tr");
+    ["Name", "Matric", "Attended", "%"].forEach(x => {
+      const th = document.createElement("th");
+      th.textContent = x;
+      th.style.textAlign = "left";
+      th.style.borderBottom = "2px solid #ccc";
+      th.style.padding = "6px 4px";
+      head.appendChild(th);
+    });
+    table.appendChild(head);
+
+    const lines = [["Name", "Matric", "Attended", "Total", "Percent"]];
+    data.forEach(row => {
+      const pct = total > 0 ? Math.round(Number(row.attended) / Number(total) * 100) : 0;
+      const tr = document.createElement("tr");
+      [row.full_name, row.matric_no || "", row.attended + "/" + total, pct + "%"].forEach(x => {
+        const td = document.createElement("td");
+        td.textContent = x;
+        td.style.borderBottom = "1px solid #eee";
+        td.style.padding = "6px 4px";
+        tr.appendChild(td);
+      });
+      table.appendChild(tr);
+      lines.push([row.full_name, row.matric_no || "", row.attended, total, pct + "%"]);
+    });
+    wrap.appendChild(table);
+    holder.appendChild(wrap);
+
+    csvBtn.classList.remove("hidden");
+    csvBtn.onclick = () => {
+      const csv = lines.map(l => l.map(safeCell).join(",")).join("\n");
+      const blob = new Blob([csv], { type: "text/csv" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = course.code.replace(/\s+/g, "_") + "_attendance.csv";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    };
+  });
+}
+
 /* ---------- Face check ---------- */
 function loadModels(){
   if(modelsReady) return Promise.resolve();
@@ -323,34 +422,48 @@ async function faceCapture(){
   const v = $("cam");
   v.srcObject = camStream;
   await v.play();
-  $("camMsg").textContent = "Look at the camera and blink once.";
-  const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 });
-  const end = Date.now() + 25000;
-  let maxE = 0, closed = false, blinked = false;
+  const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.4 });
+  const end = Date.now() + 40000;
+  let maxE = 0, closedSeen = false, live = false;
+  $("camMsg").textContent = "Looking for your face...";
 
   while(Date.now() < end && !camCancel){
     const r = await faceapi.detectSingleFace(v, opts).withFaceLandmarks();
-    if(r){
+    if(!r){
+      $("camMsg").textContent = "No face found. Hold the phone at eye level, facing the light.";
+    } else {
       const lm = r.landmarks;
       const e = (ear(lm.getLeftEye()) + ear(lm.getRightEye())) / 2;
-      if(e > maxE) maxE = e;
-      if(maxE > 0.2){
-        if(e < maxE * 0.72){ closed = true; }
-        else if(closed && e > maxE * 0.85){ blinked = true; break; }
+      const info = " (eye openness " + e.toFixed(2) + ")";
+      if(!closedSeen){
+        if(e > maxE) maxE = e;
+        if(maxE > 0.2 && e < maxE * 0.8){
+          closedSeen = true;
+          $("camMsg").textContent = "Good. Now open your eyes." + info;
+        } else {
+          $("camMsg").textContent = "Face found. Close your eyes for 1 second, then open." + info;
+        }
+      } else if(e > maxE * 0.88){
+        live = true;
+        break;
+      } else {
+        $("camMsg").textContent = "Now open your eyes." + info;
       }
     }
-    await new Promise(res => setTimeout(res, 80));
+    await new Promise(res => setTimeout(res, 60));
   }
 
   let desc = null;
-  if(blinked){
+  if(live){
     $("camMsg").textContent = "Hold still...";
-    const r2 = await faceapi.detectSingleFace(v, opts).withFaceLandmarks().withFaceDescriptor();
-    if(r2) desc = r2.descriptor;
+    for(let i = 0; i < 4 && !desc && !camCancel; i++){
+      const r2 = await faceapi.detectSingleFace(v, opts).withFaceLandmarks().withFaceDescriptor();
+      if(r2) desc = r2.descriptor;
+    }
   }
   await closeCam();
   if(!desc){
-    say(camCancel ? "Cancelled." : "Face check failed. Make sure your face is well lit and try again.");
+    say(camCancel ? "Cancelled." : "Face check failed. Face the light, remove sunglasses, and try again.");
   }
   return desc;
 }
@@ -454,6 +567,8 @@ $("logoutBtn").onclick = async () => {
   camCancel = true;
   await stopScan();
   await closeCam();
+  const rb = $("reportBox");
+  if(rb) rb.remove();
   stopQR();
   await db.auth.signOut();
   $("homeBox").classList.add("hidden");
@@ -465,66 +580,5 @@ $("logoutBtn").onclick = async () => {
 
 showHome();
 </script>
-<script>
-async function faceCapture(){
-  camCancel = false;
-  $("camBox").classList.remove("hidden");
-  $("camMsg").textContent = "Loading face check...";
-  try{
-    await loadModels();
-    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
-  }catch(e){
-    await closeCam();
-    say("Could not start face check. Allow camera permission and check your internet.");
-    return null;
-  }
-  const v = $("cam");
-  v.srcObject = camStream;
-  await v.play();
-  const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.4 });
-  const end = Date.now() + 40000;
-  let maxE = 0, closedSeen = false, live = false;
-  $("camMsg").textContent = "Looking for your face...";
-
-  while(Date.now() < end && !camCancel){
-    const r = await faceapi.detectSingleFace(v, opts).withFaceLandmarks();
-    if(!r){
-      $("camMsg").textContent = "No face found. Hold the phone at eye level, facing the light.";
-    } else {
-      const lm = r.landmarks;
-      const e = (ear(lm.getLeftEye()) + ear(lm.getRightEye())) / 2;
-      const info = " (eye openness " + e.toFixed(2) + ")";
-      if(!closedSeen){
-        if(e > maxE) maxE = e;
-        if(maxE > 0.2 && e < maxE * 0.8){
-          closedSeen = true;
-          $("camMsg").textContent = "Good. Now open your eyes." + info;
-        } else {
-          $("camMsg").textContent = "Face found. Close your eyes for 1 second, then open." + info;
-        }
-      } else if(e > maxE * 0.88){
-        live = true;
-        break;
-      } else {
-        $("camMsg").textContent = "Now open your eyes." + info;
-      }
-    }
-    await new Promise(res => setTimeout(res, 60));
-  }
-
-  let desc = null;
-  if(live){
-    $("camMsg").textContent = "Hold still...";
-    for(let i = 0; i < 4 && !desc && !camCancel; i++){
-      const r2 = await faceapi.detectSingleFace(v, opts).withFaceLandmarks().withFaceDescriptor();
-      if(r2) desc = r2.descriptor;
-    }
-  }
-  await closeCam();
-  if(!desc){
-    say(camCancel ? "Cancelled." : "Face check failed. Face the light, remove sunglasses, and try again.");
-  }
-  return desc;
-}
-</script></body>
+</body>
 </html>
