@@ -267,3 +267,11 @@ $("np1").value="";$("np2").value="";say("Password changed.",true);};
 
 window.appLoaded=true;
 showHome().catch(e=>say("Problem: "+(e&&e.message?e.message:e)));
+(function(){
+var src="logo.png?v=1";
+function mk(css){var i=new Image();i.src=src;i.alt="Logo";i.style.cssText=css;i.onerror=function(){i.remove();};return i;}
+var t=document.querySelector("#top b");
+if(t){t.style.display="flex";t.style.alignItems="center";t.prepend(mk("height:34px;width:auto;margin-right:10px;background:#fff;border-radius:8px;padding:2px"));}
+var a=document.querySelector("#authBox h1");
+if(a){a.parentNode.insertBefore(mk("display:block;margin:0 auto 10px;height:90px;width:auto;max-width:100%"),a);}
+})();
