@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Class Attendance</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<style>
+  body{font-family:sans-serif;background:#f4f6f8;margin:0;padding:20px}
+  .card{max-width:380px;margin:30px auto;background:#fff;padding:24px;border-radius:12px;box-shadow:0 2px 10px rgba(0,0,0,.1)}
+  h1{font-size:22px;text-align:center;margin-top:0}
+  input,select,button{width:100%;padding:12px;margin:6px 0;font-size:16px;border-radius:8px;border:1px solid #ccc;box-sizing:border-box}
+  button{background:#1a73e8;color:#fff;border:none;cursor:pointer}
+  button.link{background:none;color:#1a73e8;border:none}
+  #msg{color:#c00;text-align:center;min-height:20px}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Class Attendance</h1>
+  <p id="msg"></p>
+
+  <div id="authBox">
+    <div id="signupFields" class="hidden">
+      <input id="fullName" placeholder="Full name">
+      <select id="role">
+        <option value="student">I am a student</option>
+        <option value="lecturer">I am a lecturer</option>
+      </select>
+      <input id="matric" placeholder="Matric number (students only)">
+    </div>
+    <input id="email" type="email" placeholder="Email">
+    <input id="password" type="password" placeholder="Password (min 6 characters)">
+    <button id="mainBtn">Log in</button>
+    <button class="link" id="toggleBtn">No account? Sign up</button>
+  </div>
+
+  <div id="homeBox" class="hidden">
+    <h2 id="welcome"></h2>
+    <p id="roleText"></p>
+    <button id="logoutBtn">Log out</button>
+  </div>
+</div>
+
+<script>
+const SUPABASE_URL = "https://xifwlykyvjztfmljhfmk.supabase.co";
+const SUPABASE_KEY = "sb_publishable_GuW8g4hwoVAhYIxbrZNp0g__PXN5xpc";
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const $ = id => document.getElementById(id);
+let signupMode = false;
+
+function say(t){ $("msg").textContent = t; }
+
+$("toggleBtn").onclick = () => {
+  signupMode = !signupMode;
+  $("signupFields").classList.toggle("hidden", !signupMode);
+  $("mainBtn").textContent = signupMode ? "Create account" : "Log in";
+  $("toggleBtn").textContent = signupMode ? "Have an account? Log in" : "No account? Sign up";
+  say("");
+};
+
+$("mainBtn").onclick = async () => {
+  say("");
+  const email = $("email").value.trim();
+  const password = $("password").value;
+  if(!email || !password){ say("Enter email and password."); return; }
+
+  if(signupMode){
+    const fullName = $("fullName").value.trim();
+    const role = $("role").value;
+    const matric = $("matric").value.trim();
+    if(!fullName){ say("Enter your full name."); return; }
+    if(role === "student" && !matric){ say("Students must enter a matric number."); return; }
+
+    const { data, error } = await db.auth.signUp({ email, password });
+    if(error){ say(error.message); return; }
+    if(!data.session){ say("Account created. Check your email to confirm, then log in."); return; }
+
+    const { error: pErr } = await db.from("profiles").insert({
+      id: data.user.id, full_name: fullName, role: role,
+      matric_no: role === "student" ? matric : null
+    });
+    if(pErr){ say("Profile error: " + pErr.message); return; }
+    showHome();
+  } else {
+    const { error } = await db.auth.signInWithPassword({ email, password });
+    if(error){ say(error.message); return; }
+    showHome();
+  }
+};
+
+async function showHome(){
+  const { data: { user } } = await db.auth.getUser();
+  if(!user){ return; }
+  const { data: profile } = await db.from("profiles").select("*").eq("id", user.id).single();
+  if(!profile){ say("No profile found for this account."); return; }
+  $("authBox").classList.add("hidden");
+  $("homeBox").classList.remove("hidden");
+  $("welcome").textContent = "Welcome, " + profile.full_name;
+  $("roleText").textContent = "You are logged in as a " + profile.role + ".";
+}
+
+$("logoutBtn").onclick = async () => {
+  await db.auth.signOut();
+  $("homeBox").classList.add("hidden");
+  $("authBox").classList.remove("hidden");
+  say("");
+};
+
+showHome();
+</script>
+</body>
+</html>
