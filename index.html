@@ -7,6 +7,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.12/dist/face-api.js"></script>
 <style>
   body{font-family:sans-serif;background:#f4f6f8;margin:0;padding:20px}
   .card{max-width:380px;margin:30px auto;background:#fff;padding:24px;border-radius:12px;box-shadow:0 2px 10px rgba(0,0,0,.1)}
@@ -21,12 +22,19 @@
   #qrcode{display:flex;justify-content:center;margin:16px 0}
   .big{font-size:28px;text-align:center;font-weight:bold}
   .small{font-size:13px;color:#666}
+  #camMsg{text-align:center;font-weight:bold}
 </style>
 </head>
 <body>
 <div class="card">
   <h1>Class Attendance</h1>
   <p id="msg"></p>
+
+  <div id="camBox" class="hidden">
+    <video id="cam" playsinline muted style="width:100%;border-radius:8px;transform:scaleX(-1)"></video>
+    <p id="camMsg"></p>
+    <button class="red" id="camCancel">Cancel</button>
+  </div>
 
   <div id="authBox">
     <div id="signupFields" class="hidden">
@@ -49,13 +57,22 @@
 
     <div id="studentBox" class="hidden">
       <p>Classes attended: <b id="myCount">0</b></p>
-      <button id="scanBtn">Scan class QR</button>
-      <div id="reader" style="width:100%"></div>
-      <button class="red hidden" id="stopScanBtn">Cancel scan</button>
-      <hr>
-      <p class="small">TESTING ONLY: paste the code text instead of scanning.</p>
-      <input id="pasteCode" placeholder="Paste code text here">
-      <button id="pasteBtn">Submit pasted code</button>
+
+      <div id="enrolBox" class="hidden">
+        <p>First, register your face. You only do this once.</p>
+        <p class="small">Your face is turned into a set of numbers used only to check your attendance. No photo is saved.</p>
+        <button id="enrolBtn">Register my face</button>
+      </div>
+
+      <div id="scanArea" class="hidden">
+        <button id="scanBtn">Scan class QR</button>
+        <div id="reader" style="width:100%"></div>
+        <button class="red hidden" id="stopScanBtn">Cancel scan</button>
+        <hr>
+        <p class="small">TESTING ONLY: paste the code text instead of scanning.</p>
+        <input id="pasteCode" placeholder="Paste code text here">
+        <button id="pasteBtn">Submit pasted code</button>
+      </div>
     </div>
 
     <div id="lecturerBox" class="hidden">
@@ -88,11 +105,14 @@
 const SUPABASE_URL = "https://xifwlykyvjztfmljhfmk.supabase.co";
 const SUPABASE_KEY = "sb_publishable_GuW8g4hwoVAhYIxbrZNp0g__PXN5xpc";
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const MODEL_URL = "https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.12/model/";
+const FACE_LIMIT = 0.55;
 
 const $ = id => document.getElementById(id);
 let signupMode = false;
 let me = null, session = null, timer = null, lastToken = "", qr = null;
-let scanner = null, busy = false;
+let scanner = null, busy = false, hasFace = false;
+let modelsReady = false, modelsLoading = null, camStream = null, camCancel = false;
 
 function say(t, ok){
   $("msg").textContent = t;
@@ -174,6 +194,7 @@ async function showHome(){
   } else {
     $("studentBox").classList.remove("hidden");
     loadMyCount();
+    checkEnrolled();
   }
 }
 
@@ -260,6 +281,100 @@ $("endBtn").onclick = async () => {
   stopQR();
 };
 
+/* ---------- Face check ---------- */
+function loadModels(){
+  if(modelsReady) return Promise.resolve();
+  if(!modelsLoading){
+    modelsLoading = Promise.all([
+      faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+      faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+      faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL)
+    ]).then(() => { modelsReady = true; })
+      .catch(e => { modelsLoading = null; throw e; });
+  }
+  return modelsLoading;
+}
+
+function dist(a, b){ return Math.hypot(a.x - b.x, a.y - b.y); }
+function ear(eye){
+  return (dist(eye[1], eye[5]) + dist(eye[2], eye[4])) / (2 * dist(eye[0], eye[3]));
+}
+
+async function closeCam(){
+  if(camStream){ camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+  $("cam").srcObject = null;
+  $("camBox").classList.add("hidden");
+}
+
+$("camCancel").onclick = () => { camCancel = true; };
+
+async function faceCapture(){
+  camCancel = false;
+  $("camBox").classList.remove("hidden");
+  $("camMsg").textContent = "Loading face check...";
+  try{
+    await loadModels();
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
+  }catch(e){
+    await closeCam();
+    say("Could not start face check. Allow camera permission and check your internet.");
+    return null;
+  }
+  const v = $("cam");
+  v.srcObject = camStream;
+  await v.play();
+  $("camMsg").textContent = "Look at the camera and blink once.";
+  const opts = new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 });
+  const end = Date.now() + 25000;
+  let maxE = 0, closed = false, blinked = false;
+
+  while(Date.now() < end && !camCancel){
+    const r = await faceapi.detectSingleFace(v, opts).withFaceLandmarks();
+    if(r){
+      const lm = r.landmarks;
+      const e = (ear(lm.getLeftEye()) + ear(lm.getRightEye())) / 2;
+      if(e > maxE) maxE = e;
+      if(maxE > 0.2){
+        if(e < maxE * 0.72){ closed = true; }
+        else if(closed && e > maxE * 0.85){ blinked = true; break; }
+      }
+    }
+    await new Promise(res => setTimeout(res, 80));
+  }
+
+  let desc = null;
+  if(blinked){
+    $("camMsg").textContent = "Hold still...";
+    const r2 = await faceapi.detectSingleFace(v, opts).withFaceLandmarks().withFaceDescriptor();
+    if(r2) desc = r2.descriptor;
+  }
+  await closeCam();
+  if(!desc){
+    say(camCancel ? "Cancelled." : "Face check failed. Make sure your face is well lit and try again.");
+  }
+  return desc;
+}
+
+async function checkEnrolled(){
+  const { data } = await db.from("face_templates").select("student_id")
+    .eq("student_id", me.id).maybeSingle();
+  hasFace = !!data;
+  $("enrolBox").classList.toggle("hidden", hasFace);
+  $("scanArea").classList.toggle("hidden", !hasFace);
+  loadModels().catch(() => {});
+}
+
+$("enrolBtn").onclick = async () => {
+  say("");
+  const d = await faceCapture();
+  if(!d) return;
+  const { error } = await db.from("face_templates")
+    .upsert({ student_id: me.id, descriptor: Array.from(d) });
+  if(error){ say(error.message); return; }
+  say("Face registered. You can now mark attendance.", true);
+  checkEnrolled();
+};
+
 /* ---------- Student ---------- */
 async function loadMyCount(){
   const { count } = await db.from("attendance")
@@ -294,18 +409,35 @@ async function onScan(text){
   if(busy) return;
   busy = true;
   await stopScan();
-  const { data, error } = await db.rpc("mark_attendance", { p_token: text });
-  busy = false;
-  if(error){ say(error.message); return; }
-  const i = data.indexOf(":");
-  const status = data.substring(0, i);
-  const code = data.substring(i + 1);
-  if(status === "OK"){
-    say("Attendance marked for " + code + " (selfie check comes next).", true);
-  } else {
-    say("You already marked attendance for " + code + ".", true);
+  try{
+    if(!hasFace){ say("Register your face first."); return; }
+    const { data: t, error: te } = await db.from("face_templates")
+      .select("descriptor").eq("student_id", me.id).single();
+    if(te){ say(te.message); return; }
+
+    const desc = await faceCapture();
+    if(!desc) return;
+
+    const d = faceapi.euclideanDistance(desc, new Float32Array(t.descriptor));
+    if(d > FACE_LIMIT){
+      say("Face does not match your registered face. Try again in better light.");
+      return;
+    }
+
+    const { data, error } = await db.rpc("mark_attendance", { p_token: text });
+    if(error){ say(error.message); return; }
+    const i = data.indexOf(":");
+    const status = data.substring(0, i);
+    const code = data.substring(i + 1);
+    if(status === "OK"){
+      say("Attendance marked for " + code + ".", true);
+    } else {
+      say("You already marked attendance for " + code + ".", true);
+    }
+    loadMyCount();
+  } finally {
+    busy = false;
   }
-  loadMyCount();
 }
 
 $("scanBtn").onclick = startScan;
@@ -319,7 +451,9 @@ $("pasteBtn").onclick = async () => {
 };
 
 $("logoutBtn").onclick = async () => {
+  camCancel = true;
   await stopScan();
+  await closeCam();
   stopQR();
   await db.auth.signOut();
   $("homeBox").classList.add("hidden");
