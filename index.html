@@ -21,8 +21,10 @@
   .course{border:1px solid #ddd;border-radius:8px;padding:10px;margin:8px 0}
   #qrcode{display:flex;justify-content:center;margin:16px 0}
   .big{font-size:28px;text-align:center;font-weight:bold}
+  .code{font-size:44px;letter-spacing:8px;text-align:center;font-weight:bold;font-family:monospace;margin:10px 0}
   .small{font-size:13px;color:#666}
   #camMsg{text-align:center;font-weight:bold}
+  #codeInput{text-transform:uppercase;text-align:center;font-size:24px;letter-spacing:6px;font-family:monospace}
 </style>
 </head>
 <body>
@@ -65,13 +67,15 @@
       </div>
 
       <div id="scanArea" class="hidden">
-        <button id="scanBtn">Scan class QR</button>
-        <div id="reader" style="width:100%"></div>
-        <button class="red hidden" id="stopScanBtn">Cancel scan</button>
-        <hr>
-        <p class="small">TESTING ONLY: paste the code text instead of scanning.</p>
-        <input id="pasteCode" placeholder="Paste code text here">
-        <button id="pasteBtn">Submit pasted code</button>
+        <button id="verifyBtn">Mark attendance</button>
+        <p class="small">You will be asked for your location and a quick face check, then you enter the code from the board.</p>
+        <div id="codeStep" class="hidden">
+          <input id="codeInput" placeholder="CODE" maxlength="6" autocapitalize="characters" autocomplete="off">
+          <button id="codeBtn">Submit code</button>
+          <button id="scanBtn" class="link">Scan QR instead</button>
+          <div id="reader" style="width:100%"></div>
+          <button class="red hidden" id="stopScanBtn">Cancel scan</button>
+        </div>
       </div>
     </div>
 
@@ -87,10 +91,15 @@
 
       <div id="qrBox" class="hidden">
         <h3 id="qrTitle"></h3>
-        <p>Students scan this code. It changes every 30 seconds.</p>
-        <div id="qrcode"></div>
-        <p class="small">TESTING ONLY: code text (long-press, select all, copy).</p>
-        <input id="tokenText" readonly>
+        <p>Write this code on the board or say it out loud:</p>
+        <div class="code" id="boardCode">------</div>
+        <p class="small" id="codeTimer"></p>
+        <button id="newCodeBtn">New code</button>
+        <details>
+          <summary>Show QR code (small classes)</summary>
+          <p class="small">Changes every 30 seconds.</p>
+          <div id="qrcode"></div>
+        </details>
         <p>Present so far:</p>
         <div class="big" id="count">0</div>
         <button class="red" id="endBtn">End class</button>
@@ -110,13 +119,26 @@ const FACE_LIMIT = 0.55;
 
 const $ = id => document.getElementById(id);
 let signupMode = false;
-let me = null, session = null, timer = null, lastToken = "", qr = null;
-let scanner = null, busy = false, hasFace = false;
+let me = null, session = null, timer = null, clock = null, codeAt = 0, lastToken = "", qr = null;
+let scanner = null, busy = false, hasFace = false, verified = null;
 let modelsReady = false, modelsLoading = null, camStream = null, camCancel = false;
 
 function say(t, ok){
   $("msg").textContent = t;
   $("msg").style.color = ok ? "#1b7f3b" : "#c00";
+}
+
+function getLoc(){
+  return new Promise((resolve, reject) => {
+    if(!navigator.geolocation){ reject(new Error("This phone cannot share its location.")); return; }
+    navigator.geolocation.getCurrentPosition(
+      p => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }),
+      e => reject(new Error(e.code === 1
+        ? "Location is blocked. Allow location for this site and try again."
+        : "Could not get your location. Move near a window and try again.")),
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }
+    );
+  });
 }
 
 /* ---------- Sign up / log in ---------- */
@@ -239,25 +261,54 @@ $("addCourse").onclick = async () => {
 };
 
 async function startSession(course){
-  say("");
-  const { data, error } = await db.from("class_sessions")
-    .insert({ course_id: course.id }).select().single();
+  say("Getting your location...", true);
+  let loc;
+  try{ loc = await getLoc(); }catch(e){ say(e.message); return; }
+  if(loc.acc > 300){
+    say("Your location is too weak (about " + Math.round(loc.acc) + " m). Move near a window or outside and try again.");
+    return;
+  }
+  const { data: sid, error } = await db.rpc("start_session", {
+    p_course: course.id, p_lat: loc.lat, p_lng: loc.lng, p_acc: loc.acc
+  });
   if(error){ say(error.message); return; }
-  session = data;
+  session = { id: sid };
+  say("");
   $("qrTitle").textContent = course.code;
   $("courseArea").classList.add("hidden");
   $("qrBox").classList.remove("hidden");
+  await makeCode();
   refreshQR();
   timer = setInterval(refreshQR, 5000);
+  clock = setInterval(tick, 1000);
 }
+
+async function makeCode(){
+  if(!session) return;
+  const { data, error } = await db.rpc("new_board_code", { p_session: session.id });
+  if(error){ say(error.message); return; }
+  $("boardCode").textContent = data;
+  codeAt = Date.now();
+  tick();
+}
+
+function tick(){
+  if(!codeAt) return;
+  const left = 600 - Math.floor((Date.now() - codeAt) / 1000);
+  if(left > 0){
+    $("codeTimer").textContent = "This code works for " + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") + " more";
+  } else {
+    $("codeTimer").textContent = "Code expired. Tap New code.";
+  }
+}
+
+$("newCodeBtn").onclick = () => { say(""); makeCode(); };
 
 async function refreshQR(){
   if(!session) return;
   const { data, error } = await db.rpc("get_qr_token", { p_session: session.id });
-  if(error){ say(error.message); return; }
-  if(data !== lastToken){
+  if(!error && data !== lastToken){
     lastToken = data;
-    $("tokenText").value = data;
     if(!qr){
       qr = new QRCode($("qrcode"), { text: data, width: 240, height: 240 });
     } else {
@@ -272,9 +323,11 @@ async function refreshQR(){
 
 function stopQR(){
   clearInterval(timer);
-  timer = null; session = null; lastToken = ""; qr = null;
+  clearInterval(clock);
+  timer = null; clock = null; session = null; lastToken = ""; qr = null; codeAt = 0;
   $("qrcode").innerHTML = "";
-  $("tokenText").value = "";
+  $("boardCode").textContent = "------";
+  $("codeTimer").textContent = "";
   $("count").textContent = "0";
   $("qrBox").classList.add("hidden");
   $("courseArea").classList.remove("hidden");
@@ -488,12 +541,78 @@ $("enrolBtn").onclick = async () => {
   checkEnrolled();
 };
 
-/* ---------- Student ---------- */
+/* ---------- Student: mark attendance ---------- */
 async function loadMyCount(){
   const { count } = await db.from("attendance")
     .select("id", { count: "exact", head: true }).eq("student_id", me.id);
   $("myCount").textContent = count || 0;
 }
+
+$("verifyBtn").onclick = async () => {
+  if(busy) return;
+  busy = true;
+  say("");
+  $("codeStep").classList.add("hidden");
+  verified = null;
+  try{
+    const { data: t, error: te } = await db.from("face_templates")
+      .select("descriptor").eq("student_id", me.id).single();
+    if(te){ say(te.message); return; }
+
+    say("Getting your location...", true);
+    let loc;
+    try{ loc = await getLoc(); }catch(e){ say(e.message); return; }
+    say("");
+
+    const desc = await faceCapture();
+    if(!desc) return;
+
+    const d = faceapi.euclideanDistance(desc, new Float32Array(t.descriptor));
+    if(d > FACE_LIMIT){
+      say("Face does not match your registered face. Try again in better light.");
+      return;
+    }
+
+    verified = { loc: loc, at: Date.now() };
+    $("codeStep").classList.remove("hidden");
+    say("Verified. Enter the code from the board within 3 minutes.", true);
+  } finally {
+    busy = false;
+  }
+};
+
+async function submitCode(mode, value){
+  if(!verified || Date.now() - verified.at > 180000){
+    verified = null;
+    $("codeStep").classList.add("hidden");
+    say("Verification expired. Tap Mark attendance again.");
+    return;
+  }
+  const { data, error } = await db.rpc("mark_attendance", {
+    p_mode: mode, p_value: value,
+    p_lat: verified.loc.lat, p_lng: verified.loc.lng, p_acc: verified.loc.acc
+  });
+  if(error){ say(error.message); return; }
+  verified = null;
+  $("codeStep").classList.add("hidden");
+  $("codeInput").value = "";
+  const i = data.indexOf(":");
+  const status = data.substring(0, i);
+  const code = data.substring(i + 1);
+  if(status === "OK"){
+    say("Attendance marked for " + code + ".", true);
+  } else {
+    say("You already marked attendance for " + code + ".", true);
+  }
+  loadMyCount();
+}
+
+$("codeBtn").onclick = async () => {
+  const v = $("codeInput").value.trim();
+  if(v.length !== 6){ say("Enter the 6-character code."); return; }
+  say("");
+  await submitCode("code", v);
+};
 
 async function startScan(){
   say("");
@@ -523,31 +642,7 @@ async function onScan(text){
   busy = true;
   await stopScan();
   try{
-    if(!hasFace){ say("Register your face first."); return; }
-    const { data: t, error: te } = await db.from("face_templates")
-      .select("descriptor").eq("student_id", me.id).single();
-    if(te){ say(te.message); return; }
-
-    const desc = await faceCapture();
-    if(!desc) return;
-
-    const d = faceapi.euclideanDistance(desc, new Float32Array(t.descriptor));
-    if(d > FACE_LIMIT){
-      say("Face does not match your registered face. Try again in better light.");
-      return;
-    }
-
-    const { data, error } = await db.rpc("mark_attendance", { p_token: text });
-    if(error){ say(error.message); return; }
-    const i = data.indexOf(":");
-    const status = data.substring(0, i);
-    const code = data.substring(i + 1);
-    if(status === "OK"){
-      say("Attendance marked for " + code + ".", true);
-    } else {
-      say("You already marked attendance for " + code + ".", true);
-    }
-    loadMyCount();
+    await submitCode("qr", text);
   } finally {
     busy = false;
   }
@@ -556,15 +651,9 @@ async function onScan(text){
 $("scanBtn").onclick = startScan;
 $("stopScanBtn").onclick = stopScan;
 
-$("pasteBtn").onclick = async () => {
-  const t = $("pasteCode").value.trim();
-  if(!t){ say("Paste the code text first."); return; }
-  await onScan(t);
-  $("pasteCode").value = "";
-};
-
 $("logoutBtn").onclick = async () => {
   camCancel = true;
+  verified = null;
   await stopScan();
   await closeCam();
   const rb = $("reportBox");
@@ -574,6 +663,7 @@ $("logoutBtn").onclick = async () => {
   $("homeBox").classList.add("hidden");
   $("lecturerBox").classList.add("hidden");
   $("studentBox").classList.add("hidden");
+  $("codeStep").classList.add("hidden");
   $("authBox").classList.remove("hidden");
   say("");
 };
