@@ -275,3 +275,28 @@ if(t){t.style.display="flex";t.style.alignItems="center";t.prepend(mk("height:34
 var a=document.querySelector("#authBox h1");
 if(a){a.parentNode.insertBefore(mk("display:block;margin:0 auto 10px;height:90px;width:auto;max-width:100%"),a);}
 })();
+(function(){
+var l=document.createElement("link");l.rel="stylesheet";l.href="style.css?v=1";document.head.appendChild(l);
+var sc=document.createElement("div");sc.id="scrim";document.body.appendChild(sc);
+var menu=$("menu");
+new MutationObserver(function(){
+  sc.classList.toggle("show",!menu.classList.contains("hidden"));
+  if(!menu.querySelector(".dhead")&&me){
+    var hd=h("div","dhead"),tx=h("div");
+    tx.appendChild(h("b",null,me.full_name));
+    tx.appendChild(h("div","small",me.role==="lecturer"?"Lecturer":"Student"));
+    hd.appendChild(h("div","av",(me.full_name||"?").trim().charAt(0).toUpperCase()));
+    hd.appendChild(tx);menu.prepend(hd);
+  }
+  menu.querySelectorAll("button").forEach(function(b){
+    if(b.dataset.d)return;b.dataset.d="1";
+    var t=b.textContent,i=t.indexOf(" ");if(i<1)return;
+    b.textContent="";b.appendChild(h("span","ic",t.slice(0,i)));b.appendChild(h("span",null,t.slice(i+1)));
+  });
+}).observe(menu,{attributes:true,attributeFilter:["class"],childList:true});
+var _go=go;
+go=function(p){_go(p);
+  var a=(me&&me.role==="lecturer")?["dash","courses","attend","pw"]:["dash","mark","join","pw"];
+  menu.querySelectorAll("button").forEach(function(b,i){b.classList.toggle("on",a[i]===p);});
+};
+})();
