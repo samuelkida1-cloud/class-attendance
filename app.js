@@ -300,3 +300,4 @@ go=function(p){_go(p);
   menu.querySelectorAll("button").forEach(function(b,i){b.classList.toggle("on",a[i]===p);});
 };
 })();
+(function(){var s=document.createElement("script");s.src="extras.js?v=1";document.body.appendChild(s);})();
