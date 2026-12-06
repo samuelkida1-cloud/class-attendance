@@ -317,3 +317,7 @@ b.onclick=async function(){if(!dp)return;dp.prompt();await dp.userChoice;dp=null
 x.onclick=function(){bar.style.display="none";};
 window.addEventListener("appinstalled",function(){bar.style.display="none";});
 })();
+setTimeout(function(){
+var d=[].slice.call(document.querySelectorAll("div")).filter(function(e){return e.style.position==="fixed"&&e.textContent.indexOf("Install the Class")===0;})[0];
+if(d){d.style.bottom="auto";d.style.top="12px";}
+},500);
