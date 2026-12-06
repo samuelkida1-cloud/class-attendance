@@ -1,0 +1,21 @@
+<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Icon maker</title></head>
+<body style="font-family:sans-serif;padding:20px;text-align:center">
+<h2>App icon maker</h2><p id="s">Loading logo...</p><div id="out"></div>
+<script>
+var img=new Image();
+img.onload=function(){
+[192,512].forEach(function(n){
+var c=document.createElement("canvas");c.width=c.height=n;var x=c.getContext("2d");
+x.fillStyle="#ffffff";x.fillRect(0,0,n,n);
+var m=n*0.68,r=Math.min(m/img.width,m/img.height),w=img.width*r,h=img.height*r;
+x.drawImage(img,(n-w)/2,(n-h)/2,w,h);
+c.toBlob(function(b){
+var a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="icon-"+n+".png";
+a.textContent="Download icon-"+n+".png";
+a.style.cssText="display:block;margin:14px;padding:14px;background:#1a73e8;color:#fff;border-radius:12px;text-decoration:none";
+var p=document.createElement("img");p.src=a.href;p.style.cssText="width:96px;display:block;margin:10px auto";
+document.getElementById("out").appendChild(p);document.getElementById("out").appendChild(a);});});
+document.getElementById("s").textContent="Tap each button to download.";};
+img.onerror=function(){document.getElementById("s").textContent="Could not load the logo file.";};
+img.src="images%20(25).jpeg";
+</script></body></html>
