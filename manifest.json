@@ -1,6 +1,6 @@
 {
-  "name": "Class Attendance",
-  "short_name": "Attendance",
+  "name": "UniHeadcount",
+  "short_name": "UniHeadcount",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
