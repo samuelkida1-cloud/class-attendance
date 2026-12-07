@@ -118,7 +118,7 @@ $("courseCode").value="";$("courseTitle").value="";say("Course added.",true);loa
 async function startSession(course){
 say("Getting your location...",true);let loc;
 try{loc=await getLoc();}catch(e){say(e.message);return;}
-if(loc.acc>300){say("Your location is too weak (about "+Math.round(loc.acc)+" m). Move near a window or outside and try again.");return;}
+if(loc.acc>400){say("Your location is too weak (about "+Math.round(loc.acc)+" m). Move near a window or outside and try again.");return;}
 const{data:sid,error}=await db.rpc("start_session",{p_course:course.id,p_lat:loc.lat,p_lng:loc.lng,p_acc:loc.acc});
 if(error){say(error.message);return;}
 session={id:sid};say("");
