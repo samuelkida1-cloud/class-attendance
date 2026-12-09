@@ -321,3 +321,4 @@ setTimeout(function(){
 var d=[].slice.call(document.querySelectorAll("div")).filter(function(e){return e.style.position==="fixed"&&e.textContent.indexOf("Install the Class")===0;})[0];
 if(d){d.style.bottom="auto";d.style.top="12px";}
 },500);
+(function(){var s=document.createElement("script");s.src="fingerprint.js?v=1";document.body.appendChild(s);})();
